@@ -101,10 +101,30 @@ of the differential equation. Useful fields are:
 * `alg` - the algorithm associated with the solution
 * `f` - the function being solved
 * `sol` - the current state of the solution
-* `iter` - the number of steps so far
 * `tprev` - the last timepoint
 * `uprev` - the value at the last timepoint
 * `tdir` - the sign for the direction of time
+
+For OrdinaryDiffEq ODE integrators, the [solution’s solver statistics](@ref Differential-Equation-Solver-Statistics-(destats))
+report the number of accepted steps in `naccept`.
+
+An adaptive `step!` can reject several trial steps before accepting one. In this
+Tsit5 example, the internal `iter` counter includes the rejected attempts as well
+as the accepted step, while `nreject` counts the rejected attempts separately.
+
+```@example accepted_steps
+using OrdinaryDiffEq: ODEProblem, Tsit5, init, step!
+
+prob = ODEProblem((u, p, t) -> -10u, 1.0, (0.0, 1.0))
+integrator = init(prob, Tsit5(); dt = 1.0, abstol = 1.0e-12, reltol = 1.0e-12)
+step!(integrator)
+
+@assert integrator.t > 0.0
+@assert integrator.sol.stats.naccept == 1
+@assert integrator.sol.stats.nreject > 0
+@show integrator.t integrator.sol.stats.naccept integrator.sol.stats.nreject
+nothing # hide
+```
 
 The function `f` is usually a wrapper of the function provided when creating the
 specific problem. For example, when solving an `ODEProblem`, `f` will be an
