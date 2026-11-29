@@ -4,7 +4,7 @@ This example constitutes a numerical implementation of a simple cloud physics mo
 **"An Elementary Parcel Model with Explicit Condensation and Supersaturation"**
 by R.R. Rogers (1975).
 The purpose of this examples is twofold: to provide an atmospheric-physics example for the package, and to demonstrate a robust way of using `DifferentialEquations.jl` with the [`Unitful.jl`](https://juliaphysics.github.io/Unitful.jl/stable/) dimensional analysis package.
-This enables to programmatically represent physical units in the code and to check dimensionality correctness in all arithmetic operations within physical equations, while incurring zero overhead within numerical solution.
+The example uses Unitful to check dimensions in the model equations. For the simulation, it converts constants, initial conditions, and parameters to plain SI magnitudes before constructing the `ODEProblem`.
 
 The example code below reproduces all figures from the original paper by simulating the temporal evolution of relative humidity (i.e., saturation ratio), droplet radius, temperature, and liquid water content in an ascending air parcel.
 
@@ -208,8 +208,7 @@ Test.@test 1 * Unitful.u"kg/(m^3)" <
            1.5 * Unitful.u"kg/(m^3)"
 ```
 
-As there is no error returned the test was successful.
-Another test we can perform uses Figure 7 from the article depicting values of proportionality factor G in declared range.
+The contour plot below shows the model's proportionality factor `G` over a range of temperatures and pressures for visual comparison with Figure 7 in the paper.
 
 ```@example rogers
 p_values = range(400 * Unitful.u"mbar", 1000 * Unitful.u"mbar", length = 50)
@@ -303,7 +302,9 @@ We convert Unitful parameters to SI before stripping their units. Plain numeric 
 strip_si(unit, value) = ustrip(unit, value)
 strip_si(unit, value::Real) = value
 
-function simulate(; time_range = (0.0, 20.0), initial_saturation = 1, parameters = params)
+function simulate(;
+    time_range = (0.0, 20.0), initial_saturation = 1, parameters = params, solver_options...
+)
     initial_state = Unitful.ustrip.(u0)
     initial_state[Int(S)] = initial_saturation
     params_si = (
@@ -314,7 +315,7 @@ function simulate(; time_range = (0.0, 20.0), initial_saturation = 1, parameters
     arguments = (p = params_si, f = eqns_n)
 
     return (
-        DE.solve(DE.ODEProblem(rhs!, initial_state, time_range, arguments), saveat = 0.1),
+        DE.solve(DE.ODEProblem(rhs!, initial_state, time_range, arguments); saveat = 0.1, solver_options...),
         arguments.p)
 end
 solution, params_si = simulate()
@@ -441,6 +442,7 @@ plot(plt)
 ### Figure 6 - impact of initial droplet concentration
 
 Figure 6 compares the approach to limiting supersaturation at several initial droplet concentrations. The logarithm is plotted where the residual ratio is positive and finite. A dotted vertical line marks the first saved time where it is undefined for a given concentration.
+Near the zero crossing, the residual is a small difference of supersaturations. These solves use a tighter relative tolerance and scale each absolute tolerance by the magnitude of the corresponding initial state component.
 
 ```@example rogers
 plt = Plots.plot(title = "Supersaturation at different droplet concentrations",
@@ -451,15 +453,25 @@ plt = Plots.plot(title = "Supersaturation at different droplet concentrations",
 
 taus = Dict(50.0 => 5.45, 100.0 => 3.17, 500.0 => 0.73, 200.0 => 1.73)
 colors = Dict(50.0 => "red", 100.0 => "green", 500.0 => "blue", 200.0 => "deeppink")
+abstol = 1e-10 .* abs.(Unitful.ustrip.(u0))
 
 for n in [50.0, 100.0, 500.0, 200.0]
     n_0 = uconvert(u"m^-3", n * u"cm^-3") / params.rho_0
     parameters = merge(params, (; n_0))
-    solution4, concentration_params = simulate(; time_range = (0.0, 6.0), parameters)
+    solution4, concentration_params = simulate(;
+        time_range = (0.0, 6.0), parameters, reltol = 1e-9, abstol,
+    )
     s_infty = eqns_n.s_inf.(Ref(eqns_n), solution4[Int(T), :], solution4[Int(p), :],
         solution4[Int(r), :], Ref(concentration_params))
     s = solution4[Int(S), :] .- 1
-    ratio = (s_infty .- s) ./ (s_infty .- s[1])
+    residual = s_infty .- s
+    ratio = residual ./ (s_infty .- s[1])
+    if n == 500.0 # hide
+        @testset "Figure 6 residual crossing" begin # hide
+            @test residual[findfirst(t -> t ≈ 4.1, solution4.t)] > 0 # hide
+            @test residual[findfirst(t -> t ≈ 4.2, solution4.t)] < 0 # hide
+        end # hide
+    end # hide
     log_ratio = map(ratio) do value
         isfinite(value) && value > 0 ? log(value) : NaN
     end
