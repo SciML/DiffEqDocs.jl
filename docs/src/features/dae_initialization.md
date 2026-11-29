@@ -54,21 +54,23 @@ DiffEqBase.ShampineCollocationInit
 
 ## Algorithm Selection Guide
 
-| Algorithm | When to Use | Modifies Variables |
-|-----------|-------------|-------------------|
-| `DefaultInit()` | Default choice - automatically selects appropriate method | Depends on selection |
-| `CheckInit()` | When you've computed consistent conditions yourself | No (verification only) |
-| `NoInit()` | ⚠️ **AVOID** - Only for verified consistent conditions | No |
-| `OverrideInit()` | With ModelingToolkit problems | Yes (uses custom problem) |
-| `BrownFullBasicInit()` | For index-1 DAEs with `differential_vars` | Algebraic variables only |
-| `ShampineCollocationInit()` | For general DAEs without structure information | All variables |
+| Algorithm                   | When to Use                                               | Modifies Variables        |
+| --------------------------- | --------------------------------------------------------- | ------------------------- |
+| `DefaultInit()`             | Default choice - automatically selects appropriate method | Depends on selection      |
+| `CheckInit()`               | When you've computed consistent conditions yourself       | No (verification only)    |
+| `NoInit()`                  | ⚠️ **AVOID** - Only for verified consistent conditions     | No                        |
+| `OverrideInit()`            | With ModelingToolkit problems                             | Yes (uses custom problem) |
+| `BrownFullBasicInit()`      | For index-1 DAEs with `differential_vars`                 | Algebraic variables only  |
+| `ShampineCollocationInit()` | For general DAEs without structure information            | All variables             |
 
 ## Examples
 
 ### Example 1: Simple Pendulum DAE
 
 ```julia
-using DifferentialEquations
+using OrdinaryDiffEqBDF: DFBDF
+using SciMLBase: DAEProblem, solve
+using DiffEqBase: BrownFullBasicInit, CheckInit, NoInit
 
 function pendulum!(res, du, u, p, t)
     x, y, T = u
@@ -78,6 +80,7 @@ function pendulum!(res, du, u, p, t)
     res[1] = dx - du[1]
     res[2] = dy - du[2]
     res[3] = x^2 + y^2 - L^2  # Algebraic constraint
+    return
 end
 
 u0 = [1.0, 0.0, 0.0]  # Initial position
@@ -85,8 +88,10 @@ du0 = [0.0, 0.0, 0.0]  # Initial velocity (inconsistent!)
 p = [9.81, 1.0]  # g, L
 tspan = (0.0, 10.0)
 
-prob = DAEProblem(pendulum!, du0, u0, tspan, p,
-                  differential_vars = [true, true, false])
+prob = DAEProblem(
+    pendulum!, du0, u0, tspan, p,
+    differential_vars = [true, true, false]
+)
 
 # BrownFullBasicInit will fix the inconsistent du0
 sol = solve(prob, DFBDF(), initializealg = BrownFullBasicInit())
@@ -99,8 +104,10 @@ sol = solve(prob, DFBDF(), initializealg = BrownFullBasicInit())
 u0_consistent = [1.0, 0.0, 0.0]
 du0_consistent = [0.0, -1.0, compute_tension(u0_consistent, p)]
 
-prob2 = DAEProblem(pendulum!, du0_consistent, u0_consistent, tspan, p,
-                   differential_vars = [true, true, false])
+prob2 = DAEProblem(
+    pendulum!, du0_consistent, u0_consistent, tspan, p,
+    differential_vars = [true, true, false]
+)
 
 # RECOMMENDED: Verify they're consistent with CheckInit
 sol = solve(prob2, DFBDF(), initializealg = CheckInit())
@@ -114,16 +121,18 @@ sol = solve(prob2, DFBDF(), initializealg = CheckInit())
 When using ModelingToolkit, initialization information is often included automatically:
 
 ```julia
-using ModelingToolkit, DifferentialEquations
+using ModelingToolkit
+using OrdinaryDiffEqBDF: DFBDF
+using SciMLBase: DAEProblem, solve
 
 @variables t x(t) y(t) T(t)
 @parameters g L
 D = Differential(t)
 
 eqs = [
-    D(x) ~ -T * x/L,
-    D(y) ~ -T * y/L - g,
-    x^2 + y^2 ~ L^2
+    D(x) ~ -T * x / L,
+    D(y) ~ -T * y / L - g,
+    x^2 + y^2 ~ L^2,
 ]
 
 @named pendulum = ODESystem(eqs, t, [x, y, T], [g, L])
@@ -143,9 +152,9 @@ Both OrdinaryDiffEq and Sundials support the same initialization algorithms thro
 ### OrdinaryDiffEq and Sundials
 
 ```julia
-using OrdinaryDiffEq
+using OrdinaryDiffEqBDF: DFBDF
 # or
-using Sundials
+using Sundials: IDA
 
 # Use Brown's algorithm to fix inconsistent conditions
 sol = solve(prob, DFBDF(), initializealg = BrownFullBasicInit())  # OrdinaryDiffEq

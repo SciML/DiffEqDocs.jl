@@ -25,8 +25,8 @@ In previous tutorials, we wrote this equation as:
 ```math
 \begin{aligned}
 dy_1 &= -0.04 y_1 + 10^4 y_2 y_3 \\
-dy_2 &=  0.04 y_1 - 10^4 y_2 y_3 - 3×10^7 y_{2}^2 \\
-dy_3 &= 3×10^7 y_{2}^2 \\
+dy_2 &=  0.04 y_1 - 10^4 y_2 y_3 - 3×10^7 y_2^2 \\
+dy_3 &= 3×10^7 y_2^2 \\
 \end{aligned}
 ```
 
@@ -35,8 +35,8 @@ But we can instead write this with a conservation relation:
 ```math
 \begin{aligned}
 \frac{dy_1}{dt} &= -0.04 y_1 + 10^4 y_2 y_3 \\
-\frac{dy_2}{dt} &=  0.04 y_1 - 10^4 y_2 y_3 - 3×10^7 y_{2}^2 \\
-1 &=  y_{1} + y_{2} + y_{3} \\
+\frac{dy_2}{dt} &=  0.04 y_1 - 10^4 y_2 y_3 - 3×10^7 y_2^2 \\
+1 &=  y_1 + y_2 + y_3 \\
 \end{aligned}
 ```
 
@@ -46,23 +46,26 @@ last row of `M` is just zero. We can implement this form as:
 
 ```@example dae
 import DifferentialEquations as DE
-import Plots
+import OrdinaryDiffEqRosenbrock: Rodas5
+import Plots: plot
 function rober(du, u, p, t)
     y₁, y₂, y₃ = u
     k₁, k₂, k₃ = p
     du[1] = -k₁ * y₁ + k₃ * y₂ * y₃
     du[2] = k₁ * y₁ - k₃ * y₂ * y₃ - k₂ * y₂^2
     du[3] = y₁ + y₂ + y₃ - 1
-    nothing
+    return
 end
-M = [1.0 0 0
-     0 1.0 0
-     0 0 0]
+M = Float64[
+    1 0 0
+    0 1 0
+    0 0 0
+]
 f = DE.ODEFunction(rober, mass_matrix = M)
-prob_mm = DE.ODEProblem(f, [1.0, 0.0, 0.0], (0.0, 1e5), (0.04, 3e7, 1e4))
-sol = DE.solve(prob_mm, DE.Rodas5(), reltol = 1e-8, abstol = 1e-8)
+prob_mm = DE.ODEProblem(f, [1.0, 0.0, 0.0], (0.0, 1.0e5), (0.04, 3.0e7, 1.0e4))
+sol = DE.solve(prob_mm, Rodas5(), reltol = 1.0e-8, abstol = 1.0e-8)
 
-Plots.plot(sol, xscale = :log10, tspan = (1e-6, 1e5), layout = (3, 1))
+plot(sol, xscale = :log10, tspan = (1.0e-6, 1.0e5), layout = (3, 1))
 ```
 
 !!! note
@@ -84,8 +87,8 @@ This equation is a DAE of the form:
 ```math
 \begin{aligned}
 \frac{du}{dt} &= f(u,p,t) \\
- 0 &= g(u,p,t) \\
- \end{aligned}
+0 &= g(u,p,t) \\
+\end{aligned}
 ```
 
 which is also known as a constrained differential equation, where `g` is the constraint
@@ -94,8 +97,8 @@ equation. The Robertson model can be written in the form:
 ```math
 \begin{aligned}
 \frac{dy_1}{dt} &= -0.04y₁ + 10^4 y_2 y_3 \\
-\frac{dy_2}{dt} &= 0.04 y_1 - 10^4 y_2 y_3 - 3×10^7 y_{2}^2 \\
-1 &=  y_{1} + y_{2} + y_{3} \\
+\frac{dy_2}{dt} &= 0.04 y_1 - 10^4 y_2 y_3 - 3×10^7 y_2^2 \\
+1 &=  y_1 + y_2 + y_3 \\
 \end{aligned}
 ```
 
@@ -110,9 +113,10 @@ Thus, we can define the function:
 
 ```@example dae
 function f2(out, du, u, p, t)
-    out[1] = -0.04u[1] + 1e4 * u[2] * u[3] - du[1]
-    out[2] = +0.04u[1] - 3e7 * u[2]^2 - 1e4 * u[2] * u[3] - du[2]
+    out[1] = -0.04u[1] + 1.0e4 * u[2] * u[3] - du[1]
+    out[2] = +0.04u[1] - 3.0e7 * u[2]^2 - 1.0e4 * u[2] * u[3] - du[2]
     out[3] = u[1] + u[2] + u[3] - 1.0
+    return
 end
 ```
 
@@ -128,7 +132,7 @@ and make the `DAEProblem`:
 
 ```@example dae
 differential_vars = [true, true, false]
-prob = DE.DAEProblem(f2, du₀, u₀, tspan, differential_vars = differential_vars)
+prob = DE.DAEProblem(f2, du₀, u₀, tspan; differential_vars)
 ```
 
 `differential_vars` is an option which states which of the variables are differential,
@@ -150,10 +154,10 @@ parameter. The most commonly used initialization algorithm is `BrownFullBasicIni
 which modifies the algebraic variables and derivatives to satisfy the constraints:
 
 ```@example dae
-import Sundials
+import Sundials: IDA
 import DiffEqBase
 # Explicitly use Brown's initialization algorithm
-sol = DE.solve(prob, Sundials.IDA(), initializealg = DiffEqBase.BrownFullBasicInit())
+sol = DE.solve(prob, IDA(), initializealg = DiffEqBase.BrownFullBasicInit())
 ```
 
 If you're confident your initial conditions are already consistent, you can verify
@@ -161,7 +165,7 @@ this using `CheckInit()`:
 
 ```@example dae
 # This will verify initial conditions and error if they're inconsistent
-sol_check = DE.solve(prob, Sundials.IDA(), initializealg = DiffEqBase.CheckInit())
+sol_check = DE.solve(prob, IDA(), initializealg = DiffEqBase.CheckInit())
 ```
 
 For more details on DAE initialization options, see the
@@ -172,7 +176,7 @@ on a logarithmic scale. We'll also plot each on a different subplot, to allow
 scaling the y-axis appropriately.
 
 ```@example dae
-Plots.plot(sol, xscale = :log10, tspan = (1e-6, 1e5), layout = (3, 1))
+plot(sol, xscale = :log10, tspan = (1.0e-6, 1.0e5), layout = (3, 1))
 ```
 
 ### Handling Inconsistent Initial Conditions
@@ -185,16 +189,19 @@ the initialization algorithms handle them:
 u₀_inconsistent = [1.0, 0.0, 0.5]  # Sum is 1.5, not 1!
 du₀_inconsistent = [-0.04, 0.04, 0.0]
 
-prob_inconsistent = DE.DAEProblem(f2, du₀_inconsistent, u₀_inconsistent, tspan,
-                                  differential_vars = differential_vars)
+prob_inconsistent = DE.DAEProblem(
+    f2, du₀_inconsistent, u₀_inconsistent, tspan; differential_vars
+)
 
 # This would error with CheckInit() because conditions are inconsistent:
-# sol_error = DE.solve(prob_inconsistent, Sundials.IDA(),
+# sol_error = DE.solve(prob_inconsistent, IDA(),
 #                      initializealg = DiffEqBase.CheckInit())
 
 # But BrownFullBasicInit() will fix the inconsistency automatically:
-sol_fixed = DE.solve(prob_inconsistent, Sundials.IDA(),
-                    initializealg = DiffEqBase.BrownFullBasicInit())
+sol_fixed = DE.solve(
+    prob_inconsistent, IDA(),
+    initializealg = DiffEqBase.BrownFullBasicInit()
+)
 
 println("Original (inconsistent) y₃ = ", u₀_inconsistent[3])
 println("Corrected y₃ after initialization = ", sol_fixed.u[1][3])

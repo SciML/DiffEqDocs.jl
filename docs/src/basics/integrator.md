@@ -50,32 +50,29 @@ for i in integrator
 end
 ```
 
-In addition, some helper iterators are provided to help monitor the solution. For
-example, the `tuples` iterator lets you view the values:
+In addition, you can monitor the solution by reading the current `u` / `t`
+off the integrator on each step:
 
 ```julia
-for (u, t) in tuples(integrator)
+for i in integrator
+    u, t = integrator.u, integrator.t
     @show u, t
 end
 ```
 
-and the `intervals` iterator lets you view the full interval:
+or view both the previous and current endpoints of each accepted step:
 
 ```julia
-for (uprev, tprev, u, t) in intervals(integrator)
+for i in integrator
+    uprev, tprev = integrator.uprev, integrator.tprev
+    u, t = integrator.u, integrator.t
     @show tprev, t
 end
 ```
 
-Additionally, you can make the iterator return specific time points via the
-`TimeChoiceIterator`:
-
-```julia
-ts = range(0, stop = 1, length = 11)
-for (u, t) in TimeChoiceIterator(integrator, ts)
-    @show u, t
-end
-```
+(The old `tuples` / `intervals` / `TimeChoiceIterator` helper iterators were
+removed in SciMLBase v3 — iterate the integrator directly and read the field
+you want on each step.)
 
 Lastly, one can dynamically control the “endpoint”. The initialization simply makes
 `prob.tspan[2]` the last value of `tstop`, and many of the iterators are made to stop
@@ -119,7 +116,7 @@ change the solver characteristics. For example, to modify the absolute tolerance
 for the future timesteps, one can do:
 
 ```julia
-integrator.opts.abstol = 1e-9
+integrator.opts.abstol = 1.0e-9
 ```
 
 The `sol` field holds the current solution. This current solution includes the
@@ -195,7 +192,7 @@ full_cache
 ### [Stepping Controls](@id stepping_controls)
 
 ```@docs
-u_modified!
+derivative_discontinuity!
 get_proposed_dt
 set_proposed_dt!
 terminate!
@@ -251,9 +248,10 @@ choose:
 
 ```julia
 integrator = DE.init(
-    prob, DE.Tsit5(); dt = 1 // 2^(4), tstops = [0.5], advance_to_tstop = true)
-for (u, t) in tuples(integrator)
-    @test t ∈ [0.5, 1.0]
+    prob, DE.Tsit5(); dt = 1 // 2^4, tstops = [0.5], advance_to_tstop = true
+)
+for i in integrator
+    @test integrator.t ∈ [0.5, 1.0]
 end
 ```
 
@@ -284,20 +282,19 @@ For an example of manually chaining together the iterator interface and plotting
 one should try the following:
 
 ```julia
-import DifferentialEquations as DE, DiffEqProblemLibrary, Plots
+import DifferentialEquations as DE, DiffEqProblemLibrary
+import Plots: plot, plot!
 
 # Linear ODE which starts at 0.5 and solves from t=0.0 to t=1.0
 prob = DE.ODEProblem((u, p, t) -> 1.01u, 0.5, (0.0, 1.0))
 
-import Plots
 integrator = DE.init(prob, DE.Tsit5(); dt = 1 // 2^(4), tstops = [0.5])
-pyplot(show = true)
-Plots.plot(integrator)
+plot(integrator)
 for i in integrator
-    display(Plots.plot!(integrator, idxs = (0, 1), legend = false))
+    display(plot!(integrator, idxs = (0, 1), legend = false))
 end
 DE.step!(integrator);
-Plots.plot!(integrator, idxs = (0, 1), legend = false);
+plot!(integrator, idxs = (0, 1), legend = false);
 savefig("iteratorplot.png")
 ```
 

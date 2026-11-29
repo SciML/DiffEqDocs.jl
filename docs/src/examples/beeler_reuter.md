@@ -9,13 +9,13 @@ Note that this tutorial does not use the [higher order IMEX methods built into D
 There are hundreds of ionic models that describe cardiac electrical activity in various degrees of detail. Most are based on the classic [Hodgkin-Huxley model](https://en.wikipedia.org/wiki/Hodgkin%E2%80%93Huxley_model) and define the time-evolution of different state variables in the form of nonlinear first-order ODEs. The state vector for these models includes the transmembrane potential, gating variables, and ionic concentrations. The coupling between cells is through the transmembrane potential only and is described as a reaction-diffusion equation, which is a parabolic PDE,
 
 ```math
-\frac{\partial V}{\partial t} = \nabla (D  \nabla V) - \frac {I_\text{ion}} {C_m},
+\frac{∂V}{∂t} = ∇ (D ∇ V) - \frac {I_\text{ion}} {C_m},
 ```
 
 where ``V`` is the transmembrane potential, ``D`` is a diffusion tensor, ``I_\text{ion}`` is the sum of the transmembrane currents and is calculated from the ODEs, and ``C_m`` is the membrane capacitance, usually assumed to be constant. Here, we model a uniform and isotropic medium. Therefore, the model can be simplified to,
 
 ```math
-\frac{\partial V}{\partial t} = D \nabla^2 V - \frac {I_\text{ion}} {C_m},
+\frac{∂V}{∂t} = D ∇^2 V - \frac {I_\text{ion}} {C_m},
 ```
 
 where ``D`` is now a scalar. By nature, these models have to deal with different time scales and are therefore classified as *stiff*. Commonly, they are solved using the explicit Euler method, typically with a closed form for the integration of the gating variables (the Rush-Larsen method, see below). We can also solve these problems using implicit or semi-implicit PDE solvers (e.g., the [Crank-Nicholson method](https://en.wikipedia.org/wiki/Crank%E2%80%93Nicolson_method) combined with an iterative solver). Higher order explicit methods such as Runge-Kutta and linear multistep methods cannot overcome the stiffness and are not particularly helpful.
@@ -60,15 +60,15 @@ mutable struct BeelerReuterCpu
     t::Float64              # the last timestep time to calculate Δt
     diff_coef::Float64      # the diffusion-coefficient (coupling strength)
 
-    C::Array{Float32, 2}    # intracellular calcium concentration
-    M::Array{Float32, 2}    # sodium current activation gate (m)
-    H::Array{Float32, 2}    # sodium current inactivation gate (h)
-    J::Array{Float32, 2}    # sodium current slow inactivation gate (j)
-    D::Array{Float32, 2}    # calcium current activation gate (d)
-    F::Array{Float32, 2}    # calcium current inactivation gate (f)
-    XI::Array{Float32, 2}   # inward-rectifying potassium current (iK1)
+    C::Matrix{Float32}      # intracellular calcium concentration
+    M::Matrix{Float32}      # sodium current activation gate (m)
+    H::Matrix{Float32}      # sodium current inactivation gate (h)
+    J::Matrix{Float32}      # sodium current slow inactivation gate (j)
+    D::Matrix{Float32}      # calcium current activation gate (d)
+    F::Matrix{Float32}      # calcium current inactivation gate (f)
+    XI::Matrix{Float32}     # inward-rectifying potassium current (iK1)
 
-    Δu::Array{Float64, 2}   # place-holder for the Laplacian
+    Δu::Matrix{Float64}     # place-holder for the Laplacian
 
     function BeelerReuterCpu(u0, diff_coef)
         self = new()
@@ -111,7 +111,7 @@ function laplacian(Δu, u)
     for j in 2:(n2 - 1)
         for i in 2:(n1 - 1)
             @inbounds Δu[i, j] = u[i + 1, j] + u[i - 1, j] + u[i, j + 1] + u[i, j - 1] -
-                                 4 * u[i, j]
+                4 * u[i, j]
         end
     end
 
@@ -132,6 +132,7 @@ function laplacian(Δu, u)
     @inbounds Δu[n1, 1] = 2 * (u[n1 - 1, 1] + u[n1, 2]) - 4 * u[n1, 1]
     @inbounds Δu[1, n2] = 2 * (u[2, n2] + u[1, n2 - 1]) - 4 * u[1, n2]
     @inbounds Δu[n1, n2] = 2 * (u[n1 - 1, n2] + u[n1, n2 - 1]) - 4 * u[n1, n2]
+    return
 end
 ```
 
@@ -142,31 +143,31 @@ We use an explicit solver for all the state variables except for the transmembra
 The [Rush-Larsen](https://ieeexplore.ieee.org/document/4122859/) method replaces the explicit Euler integration for the gating variables with direct integration. The starting point is the general ODE for the gating variables in Hodgkin-Huxley style ODEs,
 
 ```math
-\frac{dg}{dt} = (1 - g) \alpha(V) - g \beta(V)
+\frac{dg}{dt} = (1 - g) α(V) - g β(V)
 ```
 
 where ``g`` is a generic gating variable, ranging from 0 to 1, and ``α`` and ``β`` are reaction rates. This equation can be written as,
 
 ```math
-\frac{dg}{dt} = \frac{g_{\infty} - g}{\tau_g},
+\frac{dg}{dt} = \frac{g_{∞} - g}{τ_g},
 ```
 
 where ``g_∞`` and ``τ_g`` are
 
 ```math
-g_{\infty} = \frac{\alpha}{\alpha + \beta},
+g_{∞} = \frac{α}{α + β},
 ```
 
 and,
 
 ```math
-\tau_g = \frac{1}{\alpha + \beta}.
+τ_g = \frac{1}{α + β}.
 ```
 
 Assuming that ``g_∞`` and ``τ_g`` are constant for the duration of a single time step (``Δt``), which is a reasonable assumption for most cardiac models, we can integrate directly to have,
 
 ```math
-g(t + Δt) = g_∞ - \left(g_∞ - g(Δt)\right)\,e^{-Δt/τ_g}.
+g(t + Δt) = g_∞ - \left(g_∞ - g(Δt)\right) \, e^{-Δt/τ_g}.
 ```
 
 This is the Rush-Larsen technique. Note that as ``Δt → 0``, this equation morphs into the explicit Euler formula,
@@ -265,21 +266,20 @@ Here, every time step is called three times. We distinguish between two types of
 function update_gates_cpu(u, XI, M, H, J, D, F, C, Δt)
     let Δt = Float32(Δt)
         n1, n2 = size(u)
-        for j in 1:n2
-            for i in 1:n1
-                v = Float32(u[i, j])
+        for j in 1:n2, i in 1:n1
+            v = Float32(u[i, j])
 
-                XI[i, j] = update_XI_cpu(XI[i, j], v, Δt)
-                M[i, j] = update_M_cpu(M[i, j], v, Δt)
-                H[i, j] = update_H_cpu(H[i, j], v, Δt)
-                J[i, j] = update_J_cpu(J[i, j], v, Δt)
-                D[i, j] = update_D_cpu(D[i, j], v, Δt)
-                F[i, j] = update_F_cpu(F[i, j], v, Δt)
+            XI[i, j] = update_XI_cpu(XI[i, j], v, Δt)
+            M[i, j] = update_M_cpu(M[i, j], v, Δt)
+            H[i, j] = update_H_cpu(H[i, j], v, Δt)
+            J[i, j] = update_J_cpu(J[i, j], v, Δt)
+            D[i, j] = update_D_cpu(D[i, j], v, Δt)
+            F[i, j] = update_F_cpu(F[i, j], v, Δt)
 
-                C[i, j] = update_C_cpu(C[i, j], D[i, j], F[i, j], v, Δt)
-            end
+            C[i, j] = update_C_cpu(C[i, j], D[i, j], F[i, j], v, Δt)
         end
     end
+    return
 end
 ```
 
@@ -292,9 +292,11 @@ function calc_iK1(v)
     eb = exp(0.08f0 * (v + 53.0f0))
     ec = exp(0.04f0 * (v + 53.0f0))
     ed = exp(-0.04f0 * (v + 23.0f0))
-    return 0.35f0 * (4.0f0 * (ea - 1.0f0) / (eb + ec)
+    return 0.35f0 * (
+        4.0f0 * (ea - 1.0f0) / (eb + ec)
             +
-            0.2f0 * (isapprox(v, -23.0f0) ? 25.0f0 : (v + 23.0f0) / (1.0f0 - ed)))
+            0.2f0 * (isapprox(v, -23.0f0) ? 25.0f0 : (v + 23.0f0) / (1.0f0 - ed))
+    )
 end
 
 # ix1 is the time-independent background potassium current
@@ -318,23 +320,22 @@ end
 function update_du_cpu(du, u, XI, M, H, J, D, F, C)
     n1, n2 = size(u)
 
-    for j in 1:n2
-        for i in 1:n1
-            v = Float32(u[i, j])
+    for j in 1:n2, i in 1:n1
+        v = Float32(u[i, j])
 
-            # calculating individual currents
-            iK1 = calc_iK1(v)
-            ix1 = calc_ix1(v, XI[i, j])
-            iNa = calc_iNa(v, M[i, j], H[i, j], J[i, j])
-            iCa = calc_iCa(v, D[i, j], F[i, j], C[i, j])
+        # calculating individual currents
+        iK1 = calc_iK1(v)
+        ix1 = calc_ix1(v, XI[i, j])
+        iNa = calc_iNa(v, M[i, j], H[i, j], J[i, j])
+        iCa = calc_iCa(v, D[i, j], F[i, j], C[i, j])
 
-            # total current
-            I_sum = iK1 + ix1 + iNa + iCa
+        # total current
+        I_sum = iK1 + ix1 + iNa + iCa
 
-            # the reaction part of the reaction-diffusion equation
-            du[i, j] = -I_sum / C_m
-        end
+        # the reaction part of the reaction-diffusion equation
+        du[i, j] = -I_sum / C_m
     end
+    return
 end
 ```
 
@@ -355,7 +356,7 @@ function (f::BeelerReuterCpu)(du, u, p, t)
     update_du_cpu(du, u, f.XI, f.M, f.H, f.J, f.D, f.F, f.C)
 
     # ...add the diffusion portion
-    du .+= f.diff_coef .* f.Δu
+    return du .+= f.diff_coef .* f.Δu
 end
 ```
 
@@ -372,27 +373,28 @@ u0[90:102, 90:102] .= v1;   # a small square in the middle of the domain
 The initial condition is a small square in the middle of the domain.
 
 ```julia
-import Plots
-Plots.heatmap(u0)
+import Plots: heatmap
+heatmap(u0)
 ```
 
 Next, the problem is defined:
 
 ```julia
-import DifferentialEquations as DE, Sundials
+import DifferentialEquations as DE
+import Sundials: CVODE_BDF
 
 deriv_cpu = BeelerReuterCpu(u0, 1.0);
 prob = DE.ODEProblem(deriv_cpu, u0, (0.0, 50.0));
 ```
 
-For stiff reaction-diffusion equations, `CVODE_BDF` from Sundial library is an excellent solver.
+For stiff reaction-diffusion equations, `CVODE_BDF` from Sundials library is an excellent solver.
 
 ```julia
-@time sol = DE.solve(prob, Sundials.CVODE_BDF(linear_solver = :GMRES), saveat = 100.0);
+@time sol = DE.solve(prob, CVODE_BDF(linear_solver = :GMRES), saveat = 100.0);
 ```
 
 ```julia
-Plots.heatmap(sol.u[end])
+heatmap(sol.u[end])
 ```
 
 ## CPU/GPU Beeler-Reuter Solver
@@ -403,7 +405,7 @@ GPUs are great for embarrassingly parallel problems, but not so much for highly 
 
 It this section, we present a brief summary of how GPUs (specifically NVIDIA GPUs) work and how to program them using the Julia CUDA interface. The readers who are familiar with these basic concepts may skip this section.
 
-Let's start by looking at the hardware of a typical high-end GPU, GTX 1080. It has four Graphics Processing Clusters (equivalent to a discrete CPU), each harboring five Streaming Multiprocessor (similar to a CPU core). Each SM has 128 single-precision CUDA cores. Therefore, GTX 1080 has a total of 4 x 5 x 128 = 2560 CUDA cores. The maximum  theoretical throughput for a GTX 1080 is reported as 8.87 TFLOPS. This figure is calculated for a boost clock frequency of 1.733 MHz as 2 x 2560 x 1.733 MHz = 8.87 TFLOPS. The factor 2 is included because two single floating-point operations, a multiplication and an addition, can be done in a clock cycle as part of a fused-multiply-addition FMA operation. GTX 1080 also has 8192 MB of global memory accessible to all the cores (in addition to local and shared memory on each SM).
+Let's start by looking at the hardware of a typical high-end GPU, GTX 1080. It has four Graphics Processing Clusters (equivalent to a discrete CPU), each harboring five Streaming Multiprocessor (similar to a CPU core). Each SM has 128 single-precision CUDA cores. Therefore, GTX 1080 has a total of 4 × 5 × 128 = 2560 CUDA cores. The maximum  theoretical throughput for a GTX 1080 is reported as 8.87 TFLOPS. This figure is calculated for a boost clock frequency of 1.733 MHz as 2 × 2560 × 1.733 MHz = 8.87 TFLOPS. The factor 2 is included because two single floating-point operations, a multiplication and an addition, can be done in a clock cycle as part of a fused-multiply-addition FMA operation. GTX 1080 also has 8192 MB of global memory accessible to all the cores (in addition to local and shared memory on each SM).
 
 A typical CUDA application has the following flow:
 
@@ -544,9 +546,11 @@ function calc_iK1(v)
     eb = CUDAnative.exp(0.08f0 * (v + 53.0f0))
     ec = CUDAnative.exp(0.04f0 * (v + 53.0f0))
     ed = CUDAnative.exp(-0.04f0 * (v + 23.0f0))
-    return 0.35f0 * (4.0f0 * (ea - 1.0f0) / (eb + ec)
+    return 0.35f0 * (
+        4.0f0 * (ea - 1.0f0) / (eb + ec)
             +
-            0.2f0 * (isapprox(v, -23.0f0) ? 25.0f0 : (v + 23.0f0) / (1.0f0 - ed)))
+            0.2f0 * (isapprox(v, -23.0f0) ? 25.0f0 : (v + 23.0f0) / (1.0f0 - ed))
+    )
 end
 
 # ix1 is the time-independent background potassium current
@@ -590,7 +594,7 @@ A C/C++ thread can calculate its index as
 In Julia, we have to take into account base 1. Therefore, we use the following formula
 
 ```julia
-    idx = (blockIdx().x-UInt32(1)) * blockDim().x + threadIdx().x
+    idx = (blockIdx().x - UInt32(1)) * blockDim().x + threadIdx().x
 ```
 
 A CUDA programmer is free to interpret the calculated index however it fits the application, but in practice, it is usually interpreted as an index into input tensors.
@@ -615,7 +619,7 @@ function update_gates_gpu(u, XI, M, H, J, D, F, C, Δt)
 
         C[i, j] = update_C_gpu(C[i, j], D[i, j], F[i, j], v, Δt)
     end
-    nothing
+    return
 end
 
 function update_du_gpu(du, u, XI, M, H, J, D, F, C)
@@ -635,7 +639,7 @@ function update_du_gpu(du, u, XI, M, H, J, D, F, C)
 
     # the reaction part of the reaction-diffusion equation
     du[i, j] = -I_sum / C_m
-    nothing
+    return
 end
 ```
 
@@ -651,39 +655,43 @@ function (f::BeelerReuterGpu)(du, u, p, t)
     ny, nx = size(u)
 
     if Δt != 0 || t == 0
-        @cuda blocks=(ny÷L, nx÷L) threads=(L, L) update_gates_gpu(f.d_u, f.d_XI, f.d_M,
+        @cuda blocks = (ny ÷ L, nx ÷ L) threads = (L, L) update_gates_gpu(
+            f.d_u, f.d_XI, f.d_M,
             f.d_H, f.d_J, f.d_D,
-            f.d_F, f.d_C, Δt)
+            f.d_F, f.d_C, Δt
+        )
         f.t = t
     end
 
     laplacian(f.Δv, u)
 
     # calculate the reaction portion
-    @cuda blocks=(ny÷L, nx÷L) threads=(L, L) update_du_gpu(
+    @cuda blocks = (ny ÷ L, nx ÷ L) threads = (L, L) update_du_gpu(
         f.d_du, f.d_u, f.d_XI, f.d_M,
         f.d_H, f.d_J, f.d_D, f.d_F,
-        f.d_C)
+        f.d_C
+    )
 
     copyto!(du, f.d_du)
 
     # ...add the diffusion portion
-    du .+= f.diff_coef .* f.Δv
+    return du .+= f.diff_coef .* f.Δv
 end
 ```
 
 Ready to test!
 
 ```julia
-import DifferentialEquations as DE, Sundials
+import DifferentialEquations as DE
+import Sundials: CVODE_BDF
 
 deriv_gpu = BeelerReuterGpu(u0, 1.0);
 prob = DE.ODEProblem(deriv_gpu, u0, (0.0, 50.0));
-@time sol = DE.solve(prob, Sundials.CVODE_BDF(linear_solver = :GMRES), saveat = 100.0);
+@time sol = DE.solve(prob, CVODE_BDF(linear_solver = :GMRES), saveat = 100.0);
 ```
 
 ```julia
-Plots.heatmap(sol.u[end])
+heatmap(sol.u[end])
 ```
 
 ## Summary

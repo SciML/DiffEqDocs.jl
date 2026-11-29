@@ -4,6 +4,17 @@ This tutorial will introduce you to the functionality for solving ODEs.
 Additionally, a [video tutorial](https://www.youtube.com/watch?v=KPEqYtEd-zY) walks through
 this material.
 
+!!! note "Note for users of older tutorials (DifferentialEquations.jl v8+)"
+    From v8 onwards, `using DifferentialEquations` only loads the ODE solvers
+    (i.e. `OrdinaryDiffEq`). If you are following an older tutorial that
+    relies on `using DifferentialEquations` for SDEs, DDEs, BVPs, jumps,
+    steady states, or Sundials, you'll need to explicitly add the
+    topic-specific package (`using StochasticDiffEq`, `using DelayDiffEq`,
+    `using BoundaryValueDiffEq`, `using JumpProcesses`, `using SteadyStateDiffEq`,
+    `using Sundials`, …). See the
+    [DifferentialEquations.jl v8 scope-reduction migration table](@ref ordinarydiffeq_v7_migration)
+    for the full mapping.
+
 ## Example 1 : Solving Scalar Equations
 
 In this example, we will solve the equation
@@ -12,12 +23,12 @@ In this example, we will solve the equation
 \frac{du}{dt} = f(u,p,t)
 ```
 
-on the time interval ``t\in[0,1]`` where ``f(u,p,t)=αu``. Here, ``u`` is the
+on the time interval ``t ∈ [0,1]`` where ``f(u,p,t) = αu``. Here, ``u`` is the
 current state variable, ``p`` is our parameter variable (containing things like
 a reaction rate or the constant of gravity), and ``t`` is the current time.
 
 (In our example, we know by calculus that the solution to this equation is
-``u(t)=u₀\exp(αt)``, but we will use DifferentialEquations.jl to solve this
+``u(t) = u₀\exp(αt)``, but we will use DifferentialEquations.jl to solve this
 problem *numerically*, which is essential for problems where a symbolic solution
 is not known.)
 
@@ -30,12 +41,14 @@ f(u, p, t) = 1.01 * u
 u0 = 1 / 2
 tspan = (0.0, 1.0)
 prob = DE.ODEProblem(f, u0, tspan)
-sol = DE.solve(prob, DE.Tsit5(), reltol = 1e-8, abstol = 1e-8)
+sol = DE.solve(prob, DE.Tsit5(), reltol = 1.0e-8, abstol = 1.0e-8)
 
-import Plots
-Plots.plot(sol, linewidth = 5, title = "Solution to the linear ODE with a thick line",
-    xaxis = "Time (t)", yaxis = "u(t) (in μm)", label = "My Thick Line!") # legend=false
-Plots.plot!(sol.t, t -> 0.5 * exp(1.01t), lw = 3, ls = :dash, label = "True Solution!")
+import Plots: plot, plot!
+plot(
+    sol, linewidth = 5, title = "Solution to the linear ODE with a thick line",
+    xaxis = "Time (t)", yaxis = "u(t) (in μm)", label = "My Thick Line!", # legend=false
+)
+plot!(sol.t, t -> 0.5 * exp(1.01t), lw = 3, ls = :dash, label = "True Solution!")
 ```
 
 where the pieces are described below.
@@ -99,7 +112,7 @@ we can lower the relative tolerance (in order to get a more correct result, at
 the cost of more timesteps) by using the command `reltol`:
 
 ```@example ODE2
-sol = DE.solve(prob, reltol = 1e-6);
+sol = DE.solve(prob, reltol = 1.0e-6);
 nothing # hide
 ```
 
@@ -118,7 +131,7 @@ up the solution. In addition, if we only care about the endpoint, we can turn
 off intermediate saving in general:
 
 ```@example ODE2
-sol = DE.solve(prob, reltol = 1e-6, save_everystep = false);
+sol = DE.solve(prob, reltol = 1.0e-6, save_everystep = false);
 nothing # hide
 ```
 
@@ -137,7 +150,7 @@ For example, if we have a stiff problem where we need high accuracy,
 but don't know the best stiff algorithm for this problem, we can use:
 
 ```@example ODE2
-sol = DE.solve(prob, alg_hints = [:stiff], reltol = 1e-8, abstol = 1e-8);
+sol = DE.solve(prob, alg_hints = [:stiff], reltol = 1.0e-8, abstol = 1.0e-8);
 nothing # hide
 ```
 
@@ -157,24 +170,45 @@ we can for example solve the problem using `DE.Tsit5()` with a lower tolerance
 via:
 
 ```@example ODE2
-sol = DE.solve(prob, DE.Tsit5(), reltol = 1e-8, abstol = 1e-8);
+sol = DE.solve(prob, DE.Tsit5(), reltol = 1.0e-8, abstol = 1.0e-8);
 nothing # hide
 ```
 
 In DifferentialEquations.jl, some good “go-to” choices for ODEs are:
 
-  - `AutoTsit5(Rosenbrock23())` handles both stiff and non-stiff equations. This
+  - `OrdinaryDiffEqTsit5.AutoTsit5(OrdinaryDiffEqRosenbrock.Rosenbrock23())` handles both stiff and non-stiff equations. This
     is a good algorithm to use if you know nothing about the equation.
-  - `AutoVern7(Rodas5())` handles both stiff and non-stiff equations in a way that's
+  - `OrdinaryDiffEqVerner.AutoVern7(OrdinaryDiffEqRosenbrock.Rodas5P())` handles both stiff and non-stiff equations in a way that's
     efficient for high accuracy.
-  - `DE.Tsit5()` for standard non-stiff. This is the first algorithm to try in
+  - `OrdinaryDiffEqTsit5.Tsit5()` for standard non-stiff. This is the first algorithm to try in
     most cases.
-  - `BS3()` for fast low accuracy non-stiff.
-  - `Vern7()` for high accuracy non-stiff.
-  - `Rodas4()` or `Rodas5()` for small stiff equations with Julia-defined types, events, etc.
-  - `KenCarp4()` or `TRBDF2()` for medium-sized (100-2000 ODEs) stiff equations
-  - `RadauIIA5()` for really high accuracy stiff equations
-  - `QNDF()` for large stiff equations
+  - `OrdinaryDiffEqLowOrderRK.BS3()` for fast low accuracy non-stiff.
+  - `OrdinaryDiffEqVerner.Vern7()` for high accuracy non-stiff.
+  - `OrdinaryDiffEqRosenbrock.Rodas4()` or `OrdinaryDiffEqRosenbrock.Rodas5P()` for small stiff equations with Julia-defined types, events, etc.
+  - `OrdinaryDiffEqSDIRK.KenCarp4()` or `OrdinaryDiffEqSDIRK.TRBDF2()` for medium-sized (100-2000 ODEs) stiff equations
+  - `OrdinaryDiffEqFIRK.RadauIIA5()` for really high accuracy stiff equations
+  - `OrdinaryDiffEqBDF.QNDF()` for large stiff equations
+
+!!! note "v8: which package supplies each solver"
+
+    Under DifferentialEquations.jl v8, the umbrella `using DifferentialEquations`
+    only re-exports `OrdinaryDiffEq`'s **default solver set**: `Tsit5`,
+    `Vern6`–`Vern9`, `AutoTsit5`, `AutoVern6`–`AutoVern9`, `Rosenbrock23`,
+    `Rodas5P`, `FBDF`, and `DefaultODEAlgorithm`. The other recommendations
+    above must be imported from their host sublibrary (these are sublibs of
+    OrdinaryDiffEq, so a `using OrdinaryDiffEq` plus the right
+    `using OrdinaryDiffEqXxx` will give you everything):
+
+    | Solver(s)                                                                     | Sublibrary                   |
+    | :---------------------------------------------------------------------------- | :--------------------------- |
+    | `BS3`, `RK4`, `Heun`, `Euler`, ...                                            | `OrdinaryDiffEqLowOrderRK`   |
+    | `Rodas4`, `Rodas5`, `ROS3P`, all Rosenbrock except `Rosenbrock23` / `Rodas5P` | `OrdinaryDiffEqRosenbrock`   |
+    | `KenCarp3`, `KenCarp4`, `TRBDF2`, `Kvaerno*`, `ImplicitEuler`, ...            | `OrdinaryDiffEqSDIRK`        |
+    | `RadauIIA3`, `RadauIIA5`, `RadauIIA9`                                         | `OrdinaryDiffEqFIRK`         |
+    | `QNDF`, `QBDF`, `ABDF2`, `MEBDF2`, `DFBDF`, `DABDF2`, `DImplicitEuler`, `IMEXEuler`, `SBDF*` | `OrdinaryDiffEqBDF` |
+    | `DPRKN*`, `Nystrom*`, `ERKN*`                                                 | `OrdinaryDiffEqRKN`          |
+    | `KahanLi*`, `McAte*`, `VelocityVerlet`, `SymplecticEuler`, ...                | `OrdinaryDiffEqSymplecticRK` |
+    | `LinearExponential`, `Magnus*`, `LieRK4`, `RKMK*`                             | `OrdinaryDiffEqLinear`       |
 
 For a comprehensive list of the available algorithms and detailed recommendations,
 [please see the solver documentation](@ref ode_solve). Every problem
@@ -184,11 +218,11 @@ type has an associated page detailing all the solvers associated with the proble
 
 #### Handling the Solution Type
 
-The result of `solve` is a solution object. We can access the 5th value of the
+The result of `solve` is a solution object. We can access the 5th timestep of the
 solution with:
 
 ```@example ODE2
-sol[5]
+sol.u[5]
 ```
 
 or get the time of the 8th timestep by:
@@ -201,7 +235,7 @@ Convenience features are also included. We can build an array using a
 comprehension over the solution tuples via:
 
 ```@example ODE2
-[t + u for (u, t) in DE.tuples(sol)]
+[t + u for (u, t) in zip(sol.u, sol.t)]
 ```
 
 or more generally
@@ -238,9 +272,9 @@ object, simply call plot:
 
 ```@example ODE2
 #]add Plots # You need to install Plots.jl before your first time using it!
-import Plots
+import Plots: plot, plot!
 #plotly() # You can optionally choose a plotting backend
-Plots.plot(sol)
+plot(sol)
 ```
 
 The plot function can be formatted using [the attributes available in Plots.jl](https://juliaplots.org/).
@@ -253,14 +287,16 @@ axis labels, and change the legend (note we can disable the legend with
 `legend=false`) to get a nice-looking plot:
 
 ```@example ODE2
-Plots.plot(sol, linewidth = 5, title = "Solution to the linear ODE with a thick line",
-    xaxis = "Time (t)", yaxis = "u(t) (in μm)", label = "My Thick Line!") # legend=false
+plot(
+    sol, linewidth = 5, title = "Solution to the linear ODE with a thick line",
+    xaxis = "Time (t)", yaxis = "u(t) (in μm)", label = "My Thick Line!", # legend=false
+)
 ```
 
 We can then add to the plot using the `plot!` command:
 
 ```@example ODE2
-Plots.plot!(sol.t, t -> 0.5 * exp(1.01t), lw = 3, ls = :dash, label = "True Solution!")
+plot!(sol.t, t -> 0.5 * exp(1.01t), lw = 3, ls = :dash, label = "True Solution!")
 ```
 
 ## Example 2: Solving Systems of Equations
@@ -289,6 +325,7 @@ function lorenz!(du, u, p, t)
     du[1] = 10.0 * (u[2] - u[1])
     du[2] = u[1] * (28.0 - u[3]) - u[2]
     du[3] = u[1] * u[2] - (8 / 3) * u[3]
+    return
 end
 ```
 
@@ -309,8 +346,8 @@ Using the plot recipe tools
 we can choose to do a 3D phase space plot between the different variables:
 
 ```@example ODE3
-import Plots
-Plots.plot(sol, idxs = (1, 2, 3))
+import Plots: plot
+plot(sol, idxs = (1, 2, 3))
 ```
 
 Note that the default plot for multidimensional systems is an overlay of
@@ -318,10 +355,10 @@ each timeseries. We can plot the timeseries of just the second component using
 the variable choices interface once more:
 
 ```@example ODE3
-Plots.plot(sol, idxs = (0, 2))
+plot(sol, idxs = (0, 2))
 ```
 
-Note that here “variable 0” corresponds to the independent variable (“time”).
+Note that "variable 0" corresponds to the independent variable ("time").
 
 ## Defining Parameterized Functions
 
@@ -335,6 +372,7 @@ function parameterized_lorenz!(du, u, p, t)
     du[1] = p[1] * (u[2] - u[1])
     du[2] = u[1] * (p[2] - u[3]) - u[2]
     du[3] = u[1] * u[2] - p[3] * u[3]
+    return
 end
 ```
 
@@ -356,6 +394,7 @@ function parameterized_lorenz!(du, u, p, t)
     du[1] = dx = σ * (y - x)
     du[2] = dy = x * (ρ - z) - y
     du[3] = dz = x * y - β * z
+    return
 end
 ```
 
@@ -373,17 +412,17 @@ for differential equation analysis which also achieves high performance.
 Parameterized functions can also be used for building **nonhomogeneous ordinary differential equations** (these are also referred to as ODEs with **nonzero right-hand sides**). They are frequently used as models for dynamical systems with external (in general time-varying) **inputs**. As an example, consider a [model of a pendulum](https://en.wikipedia.org/wiki/Pendulum_(mathematics)) consisting of a slender rod of length `l` and mass `m`:
 
 ```math
-\begin{aligned}
-\frac{\mathrm{d}\theta(t)}{\mathrm{d}t} &= \omega(t)\\
-\frac{\mathrm{d}\omega(t)}{\mathrm{d}t} &= - \frac{3}{2}\frac{g}{l}\sin\theta(t) + \frac{3}{ml^2}M(t),
-\end{aligned}
+\begin{align*}
+\frac{dθ(t)}{dt} &= ω(t) \\
+\frac{dω(t)}{dt} &= - \frac{3}{2} \frac{g}{l} \sin θ(t) + \frac{3}{ml^2} M(t),
+\end{align*}
 ```
 
 where `θ` and `ω` are the angular deviation of the pendulum from the vertical (hanging) orientation and the angular rate, respectively, `M` is an external torque (developed, say, by a wind or a motor), and finally, `g` stands for gravitational acceleration.
 
 ```@example ODE4
 import DifferentialEquations as DE
-import Plots
+import Plots: plot
 
 l = 1.0                             # length [m]
 m = 1.0                             # mass [kg]
@@ -392,20 +431,22 @@ g = 9.81                            # gravitational acceleration [m/s²]
 function pendulum!(du, u, p, t)
     du[1] = u[2]                    # θ'(t) = ω(t)
     du[2] = -3g / (2l) * sin(u[1]) + 3 / (m * l^2) * p(t) # ω'(t) = -3g/(2l) sin θ(t) + 3/(ml^2)M(t)
+    return
 end
 
 θ₀ = 0.01                           # initial angular deflection [rad]
 ω₀ = 0.0                            # initial angular velocity [rad/s]
 u₀ = [θ₀, ω₀]                       # initial state vector
-tspan = (0.0, 10.0)                  # time interval
+tspan = (0.0, 10.0)                 # time interval
 
-M = t -> 0.1sin(t)                    # external torque [Nm]
+M = t -> 0.1sin(t)                  # external torque [Nm]
 
 prob = DE.ODEProblem(pendulum!, u₀, tspan, M)
 sol = DE.solve(prob)
 
-Plots.plot(
-    sol, linewidth = 2, xaxis = "t", label = ["θ [rad]" "ω [rad/s]"], layout = (2, 1))
+plot(
+    sol, linewidth = 2, xaxis = "t", label = ["θ [rad]" "ω [rad/s]"], layout = (2, 1)
+)
 ```
 
 Note how the external **time-varying** torque `M` is introduced as a **parameter** in the `pendulum!` function. Indeed, as a general principle the parameters can be any type; here we specify `M` as time-varying by representing it by a function, which is expressed by appending the dependence on time `(t)` to the name of the parameter.
@@ -422,11 +463,13 @@ We can define a matrix of linear ODEs as follows:
 
 ```@example ODE4
 import DifferentialEquations as DE
-import Plots
-A = [1.0 0 0 -5
-     4 -2 4 -3
-     -4 0 0 1
-     5 -2 2 3]
+import Plots: plot
+A = [
+    1.0 0 0 -5
+    4 -2 4 -3
+    -4 0 0 1
+    5 -2 2 3
+]
 u0 = rand(4, 2)
 tspan = (0.0, 1.0)
 f(u, p, t) = A * u
@@ -439,7 +482,7 @@ as before.
 
 ```@example ODE4
 sol = DE.solve(prob)
-Plots.plot(sol)
+plot(sol)
 ```
 
 We can instead use the in-place form by using Julia's in-place matrix multiplication
@@ -457,28 +500,30 @@ normally have. This means that they can be used to solve the same problem as
 above, with the only change being the type for the initial condition and constants:
 
 ```@example ODE4
-import StaticArrays
-A = StaticArrays.@SMatrix [1.0 0.0 0.0 -5.0
-                           4.0 -2.0 4.0 -3.0
-                           -4.0 0.0 0.0 1.0
-                           5.0 -2.0 2.0 3.0]
-u0 = StaticArrays.@SMatrix rand(4, 2)
+import StaticArrays: @SMatrix
+A = @SMatrix [
+    1.0 0.0 0.0 -5.0
+    4.0 -2.0 4.0 -3.0
+    -4.0 0.0 0.0 1.0
+    5.0 -2.0 2.0 3.0
+]
+u0 = @SMatrix rand(4, 2)
 tspan = (0.0, 1.0)
 f2(u, p, t) = A * u
 prob = DE.ODEProblem(f2, u0, tspan)
 sol = DE.solve(prob)
-Plots.plot(sol)
+plot(sol)
 ```
 
 Note that the analysis tools generalize over to systems of equations as well.
 
 ```@example ODE4
-sol[4]
+sol.u[4]
 ```
 
-still returns the solution at the fourth timestep. It also indexes into the array
-as well. The last value is the timestep, and the beginning values are for the component.
-This means
+still returns the solution at the fourth timestep. The solution also indexes
+into the underlying array. The last index is the timestep, and the preceding
+indices are for the component. This means
 
 ```@example ODE4
 sol[5, 3]

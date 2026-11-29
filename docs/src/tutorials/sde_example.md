@@ -16,7 +16,7 @@ where ``f(u,p,t)=αu`` and ``g(u,p,t)=βu``. We know via Stochastic calculus tha
 solution to this equation is
 
 ```math
-u(t,Wₜ)=u₀\exp\left[\left(α-\frac{β^2}{2}\right)t+βWₜ\right].
+u(t,Wₜ) = u₀ \exp\left[\left(α - \frac{β^2}{2}\right) t + βWₜ\right].
 ```
 
 To solve this numerically, we define a stochastic problem type using `SDEProblem` by specifying `f(u, p, t)`, `g(u, p, t)`, and the initial condition:
@@ -37,13 +37,13 @@ The `solve` interface is then the same as ODEs. Here, we will use the classic
 Euler-Maruyama algorithm `EM` and plot the solution:
 
 ```@example sde
-sol = SDE.solve(prob, SDE.EM(), dt = dt);
+sol = SDE.solve(prob, SDE.EM(); dt);
 nothing # hide
 ```
 
 ```@example sde
-import Plots
-Plots.plot(sol)
+import Plots: plot, plot!
+plot(sol)
 ```
 
 ### Using Higher Order Methods
@@ -56,7 +56,7 @@ to test convergence of new methods being developed. To setup our problem, we def
 `u_analytic(u₀, p, t, W)` and pass it to the `SDEFunction` as:
 
 ```@example sde
-u_analytic(u₀, p, t, W) = u₀ * exp((α - (β^2) / 2) * t + β * W)
+u_analytic(u₀, p, t, W) = u₀ * exp((α - β^2 / 2) * t + β * W)
 ff = SDE.SDEFunction(f, g, analytic = u_analytic)
 prob = SDE.SDEProblem(ff, u₀, (0.0, 1.0))
 ```
@@ -64,12 +64,12 @@ prob = SDE.SDEProblem(ff, u₀, (0.0, 1.0))
 We can now compare the `SDE.EM()` solution with the analytic one:
 
 ```@example sde
-sol = SDE.solve(prob, SDE.EM(), dt = dt);
+sol = SDE.solve(prob, SDE.EM(); dt);
 nothing # hide
 ```
 
 ```@example sde
-Plots.plot(sol, plot_analytic = true)
+plot(sol, plot_analytic = true)
 ```
 
 Now, we choose a higher-order solver `SDE.SRIW1()` for better accuracy. By default,
@@ -77,12 +77,12 @@ the higher order methods are adaptive. Let's first switch off adaptivity and
 compare the numerical and analytic solutions :
 
 ```@example sde
-sol = SDE.solve(prob, SDE.SRIW1(), dt = dt, adaptive = false);
+sol = SDE.solve(prob, SDE.SRIW1(); dt, adaptive = false);
 nothing # hide
 ```
 
 ```@example sde
-Plots.plot(sol, plot_analytic = true)
+plot(sol, plot_analytic = true)
 ```
 
 Now, let's allow the solver to automatically determine a starting `dt`. This estimate
@@ -94,18 +94,18 @@ nothing # hide
 ```
 
 ```@example sde
-Plots.plot(sol, plot_analytic = true)
+plot(sol, plot_analytic = true)
 ```
 
 We can instead start the method with a larger `dt` by passing it to `solve`:
 
 ```@example sde
-sol = SDE.solve(prob, SDE.SRIW1(), dt = dt);
+sol = SDE.solve(prob, SDE.SRIW1(); dt);
 nothing # hide
 ```
 
 ```@example sde
-Plots.plot(sol, plot_analytic = true)
+plot(sol, plot_analytic = true)
 ```
 
 ### Ensemble Simulations
@@ -126,14 +126,14 @@ are added via `addprocs()`, but we can change this to use multithreading via
 
 ```@example sde
 sol = SDE.solve(ensembleprob, SDE.EnsembleThreads(), trajectories = 1000);
-@info "Ensemble solution computed with $(length(sol)) trajectories" # hide
+@info "Ensemble solution computed with $(length(sol.u)) trajectories" # hide
 nothing # hide
 ```
 
 !!! warning
     
     If you use a custom noise process, you might need to specify it in a custom `prob_func`
-    in the EnsembleProblem constructor, as each trajectory needs its own noise process.
+    in the `EnsembleProblem` constructor, as each trajectory needs its own noise process.
 
 Many more controls are defined at the [Ensemble simulations page](@ref ensemble),
 including analysis tools.
@@ -144,9 +144,9 @@ the statistics at every `0.01` timesteps and plot the average + error using:
 ```@example sde
 import StochasticDiffEq as SDE
 summ = SDE.EnsembleSummary(sol, 0:0.01:1)
-Plots.plot(summ, labels = "Middle 95%")
+plot(summ, labels = "Middle 95%")
 summ = SDE.EnsembleSummary(sol, 0:0.01:1; quantiles = [0.25, 0.75])
-Plots.plot!(summ, labels = "Middle 50%", legend = true)
+plot!(summ, labels = "Middle 50%", legend = true)
 ```
 
 Additionally, we can easily calculate the correlation between the values at `t=0.2`
@@ -173,18 +173,20 @@ As an example, we consider a stochastic variant of the Lorenz equations, where w
 
 ```@example sde2
 import StochasticDiffEq as SDE
-import Plots
+import Plots: plot
 
 function f!(du, u, p, t)
     du[1] = 10.0 * (u[2] - u[1])
     du[2] = u[1] * (28.0 - u[3]) - u[2]
     du[3] = u[1] * u[2] - (8 / 3) * u[3]
+    return
 end
 
 function g!(du, u, p, t)  # It actually represents a diagonal matrix [3.0 0 0; 0 3.0 0; 0 0 3.0]
     du[1] = 3.0
     du[2] = 3.0
     du[3] = 3.0
+    return
 end
 
 prob_sde_lorenz = SDE.SDEProblem(f!, g!, [1.0, 0.0, 0.0], (0.0, 10.0))
@@ -193,7 +195,7 @@ nothing # hide
 ```
 
 ```@example sde2
-Plots.plot(sol, idxs = (1, 2, 3))
+plot(sol, idxs = (1, 2, 3))
 ```
 
 Note that it's okay for the noise function to mix terms. For example
@@ -203,6 +205,7 @@ function g!(du, u, p, t)
     du[1] = sin(u[3]) * 3.0
     du[2] = u[2] * u[1] * 3.0
     du[3] = 3.0
+    return
 end
 ```
 
@@ -221,7 +224,7 @@ let's solve a linear SDE with scalar noise using a high order algorithm:
 
 ```@example sde3
 import StochasticDiffEq as SDE
-import Plots
+import Plots: plot
 f!(du, u, p, t) = (du .= u)
 g!(du, u, p, t) = (du .= u)
 u0 = rand(4, 2)
@@ -233,7 +236,7 @@ nothing # hide
 ```
 
 ```@example sde3
-Plots.plot(sol)
+plot(sol)
 ```
 
 ## Example 4: Systems of SDEs with Non-Diagonal Noise
@@ -264,6 +267,7 @@ function g!(du, u, p, t)
     du[2, 2] = 0.2u[2]
     du[2, 3] = 0.3u[2]
     du[2, 4] = 1.8u[2]
+    return
 end
 prob = SDE.SDEProblem(f!, g!, ones(2), (0.0, 1.0), noise_rate_prototype = zeros(2, 4))
 ```
@@ -290,18 +294,19 @@ be any `AbstractMatrix` type. Thus, we can define the problem as
 
 ```@example sde4
 # Define a sparse matrix by making a dense matrix and setting some values as not zero
-import SparseArrays
+import SparseArrays: sparse
 A = zeros(2, 4)
 A[1, 1] = 1
 A[1, 4] = 1
 A[2, 4] = 1
-A = SparseArrays.sparse(A)
+A = sparse(A)
 
 # Make `g!` write the sparse matrix values
 function g!(du, u, p, t)
     du[1, 1] = 0.3u[1]
     du[1, 4] = 0.12u[2]
     du[2, 4] = 1.8u[2]
+    return
 end
 
 # Make `g!` use the sparse matrix
@@ -342,10 +347,12 @@ In this problem, we have a diagonal noise problem given by:
 function f!(du, u, p, t)
     du[1] = μ * u[1]
     du[2] = κ * (Θ - u[2])
+    return
 end
 function g!(du, u, p, t)
     du[1] = √u[2] * u[1]
     du[2] = σ * √u[2]
+    return
 end
 ```
 

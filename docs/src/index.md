@@ -1,3 +1,32 @@
+!!! warning "DifferentialEquations.jl v8 released — breaking changes"
+    DifferentialEquations.jl v8 ships the coordinated breaking-change wave
+    of the underlying ecosystem: **OrdinaryDiffEq v7**, **SciMLBase v3**,
+    **DiffEqBase v7**, **RecursiveArrayTools v4**, **DelayDiffEq v6**,
+    **StochasticDiffEq v7**, and major bumps across every `OrdinaryDiffEqXXX`
+    / `StochasticDiffEqXXX` sublib. Highlights:
+
+      - **`using DifferentialEquations` now only loads `OrdinaryDiffEq`.**
+        SDE / DDE / BVP / Jump / SteadyState / Sundials / LinearSolve /
+        NonlinearSolve / Optimization are no longer re-exported — add the
+        topic-specific package explicitly (`using StochasticDiffEq`,
+        `using DelayDiffEq`, etc.). See the
+        [scope-reduction migration table](@ref diffeq_v8_scope_reduction).
+      - typed `verbose` / `autodiff` / `alias` / `lazy` (no more `Bool`)
+      - `AutoSpecialize` is the new `ODEFunction` default
+      - step-size controllers are objects (`PIController`, `PIDController`, …)
+        instead of loose `gamma` / `beta1` / `beta2` / `qmin` / `qmax` kwargs
+      - RAT v4 element-first array semantics (`sol[i]` → `sol.u[i]`)
+      - removed re-exports (`sol.destats` → `sol.stats`,
+        `DEAlgorithm` → `AbstractDEAlgorithm`, `has_destats` → `has_stats`,
+        `u_modified!` → `derivative_discontinuity!`)
+      - `ADTypes` replaces `chunk_size` / `diff_type` / `standardtag` /
+        `autodiff::Bool`
+      - ensemble `prob_func(prob, i, repeat)` → `prob_func(prob, ctx)` with
+        `ctx.sim_id`
+
+    See the [DifferentialEquations.jl v8 / OrdinaryDiffEq v7 migration guide](migration/ordinarydiffeq_v7.md)
+    for the full table and recommended upgrade path.
+
 # DifferentialEquations.jl: Efficient Differential Equation Solving in Julia
 
 This is a suite for numerically solving differential equations written in Julia
@@ -59,21 +88,21 @@ Additionally, DifferentialEquations.jl comes with built-in analysis features, in
 
 ## Contributing
 
-  - If you're interested in contributing, please see the
-    [Developer Documentation.](https://docs.sciml.ai/DiffEqDevDocs/stable/)
+- If you're interested in contributing, please see the
+  [Developer Documentation.](https://docs.sciml.ai/DiffEqDevDocs/stable/)
 
-  - Please refer to the
-    [SciML ColPrac: Contributor's Guide on Collaborative Practices for Community Packages](https://github.com/SciML/ColPrac/blob/master/README.md)
-    for guidance on PRs, issues, and other matters relating to contributing to SciML.
-  - See the [SciML Style Guide](https://github.com/SciML/SciMLStyle) for common coding practices and other style decisions.
-  - There are a few community forums:
-    
-      + The #diffeq-bridged and #sciml-bridged channels in the
-        [Julia Slack](https://julialang.org/slack/)
-      + The #diffeq-bridged and #sciml-bridged channels in the
-        [Julia Zulip](https://julialang.zulipchat.com/#narrow/stream/279055-sciml-bridged)
-      + On the [Julia Discourse forums](https://discourse.julialang.org)
-      + See also [SciML Community page](https://sciml.ai/community/)
+- Please refer to the
+  [SciML ColPrac: Contributor's Guide on Collaborative Practices for Community Packages](https://github.com/SciML/ColPrac/blob/master/README.md)
+  for guidance on PRs, issues, and other matters relating to contributing to SciML.
+- See the [SciML Style Guide](https://github.com/SciML/SciMLStyle) for common coding practices and other style decisions.
+- There are a few community forums:
+
+  + The #diffeq-bridged and #sciml-bridged channels in the
+    [Julia Slack](https://julialang.org/slack/)
+  + The #diffeq-bridged and #sciml-bridged channels in the
+    [Julia Zulip](https://julialang.zulipchat.com/#narrow/stream/279055-sciml-bridged)
+  + On the [Julia Discourse forums](https://discourse.julialang.org)
+  + See also [SciML Community page](https://sciml.ai/community/)
 
 ## Supporting and Citing
 
@@ -195,7 +224,7 @@ You will need a working installation of Julia in your path. To install Julia, do
 from [the JuliaLang site](https://julialang.org/downloads/) and add it to your path. The download and
 installation of DifferentialEquations.jl will happen on the first invocation of `diffeqr::diffeq_setup()`.
 
-Currently, use from R supported a subset of DifferentialEquations.jl which is documented
+Currently, use from R supports a subset of DifferentialEquations.jl which is documented
 [through CRAN](https://cran.r-project.org/web/packages/diffeqr/index.html).
 
 ### Video Tutorial
@@ -226,7 +255,7 @@ Depth = 2
 
 In some situations, one may wish to decrease the compile time associated with DifferentialEquations.jl
 usage. If that's the case, there are two strategies to employ. One strategy is to use the
-[low dependency usage](https://diffeq.sciml.ai/stable/features/low_dep/). DifferentialEquations.jl
+[low dependency usage](https://docs.sciml.ai/DiffEqDocs/stable/features/low_dep/). DifferentialEquations.jl
 is a metapackage composed of many smaller packages, and thus one could directly use a single component,
 such as `OrdinaryDiffEq.jl` for the pure Julia ODE solvers, and decrease the compile times by ignoring
 the rest (note: the interface is exactly the same, except using a solver apart from those in OrdinaryDiffEq.jl

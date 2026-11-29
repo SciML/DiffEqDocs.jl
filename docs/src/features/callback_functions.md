@@ -78,15 +78,17 @@ a negative coefficient:
 
 ```@example callback1
 import DifferentialEquations as DE
+import DiffEqCallbacks: PresetTimeCallback # no longer reexported by DifferentialEquations v8
 function f(du, u, p, t)
     du[1] = -u[1]
+    return
 end
 u0 = [10.0]
 const V = 1
 prob = DE.ODEProblem(f, u0, (0.0, 10.0))
 sol = DE.solve(prob, DE.Tsit5())
-import Plots;
-Plots.plot(sol);
+import Plots: plot
+plot(sol)
 ```
 
 Now assume we wish to give the patient a dose of 10 at time `t==4`. For this,
@@ -102,7 +104,7 @@ If we then solve with this callback enabled, we see no change:
 
 ```@example callback1
 sol = DE.solve(prob, DE.Tsit5(), callback = cb)
-Plots.plot(sol)
+plot(sol)
 ```
 
 The reason there is no change is because the `DiscreteCallback` only applies at
@@ -112,7 +114,7 @@ We can do that with the `tstops` argument:
 
 ```@example callback1
 sol = DE.solve(prob, DE.Tsit5(), callback = cb, tstops = [4.0])
-Plots.plot(sol)
+plot(sol)
 ```
 
 and thus we achieve the desired result.
@@ -126,7 +128,7 @@ condition(u, t, integrator) = t ∈ dosetimes
 affect!(integrator) = integrator.u[1] += 10
 cb = DE.DiscreteCallback(condition, affect!)
 sol = DE.solve(prob, DE.Tsit5(), callback = cb, tstops = dosetimes)
-Plots.plot(sol)
+plot(sol)
 ```
 
 We can then use this mechanism to make the model arbitrarily complex. For
@@ -140,7 +142,7 @@ condition(u, t, integrator) = t ∈ dosetimes && (u[1] < 1.0)
 affect!(integrator) = integrator.u[1] += 10 * integrator.t
 cb = DE.DiscreteCallback(condition, affect!)
 sol = DE.solve(prob, DE.Tsit5(), callback = cb, tstops = dosetimes)
-Plots.plot(sol)
+plot(sol)
 ```
 
 #### PresetTimeCallback
@@ -154,9 +156,9 @@ could do the following:
 ```@example callback1
 dosetimes = [4.0, 8.0]
 affect!(integrator) = integrator.u[1] += 10
-cb = DE.PresetTimeCallback(dosetimes, affect!)
+cb = PresetTimeCallback(dosetimes, affect!)
 sol = DE.solve(prob, DE.Tsit5(), callback = cb)
-Plots.plot(sol)
+plot(sol)
 ```
 
 Notice that this version will automatically set the `tstops` for you.
@@ -172,6 +174,7 @@ Our ODE function will use this field as follows:
 function f(du, u, p, t)
     du[1] = -0.5 * u[1] + p
     du[2] = -0.5 * u[2]
+    return
 end
 ```
 
@@ -185,13 +188,8 @@ as follows:
 const tstop1 = [5.0]
 const tstop2 = [8.0]
 
-function condition(u, t, integrator)
-    t in tstop1
-end
-
-function condition2(u, t, integrator)
-    t in tstop2
-end
+condition(u, t, integrator) = t in tstop1
+condition2(u, t, integrator) = t in tstop2
 ```
 
 Now we have to apply an effect when these conditions are reached. When `condition`
@@ -201,10 +199,12 @@ we will decrease `p` to `-1.5`. This is done via the functions:
 ```@example callback2
 function affect!(integrator)
     integrator.p = 1.5
+    return
 end
 
 function affect2!(integrator)
     integrator.p = -1.5
+    return
 end
 ```
 
@@ -214,11 +214,11 @@ With these functions we can build our callbacks:
 import DifferentialEquations as DE
 save_positions = (true, true)
 
-cb = DE.DiscreteCallback(condition, affect!, save_positions = save_positions)
+cb = DE.DiscreteCallback(condition, affect!; save_positions)
 
 save_positions = (false, true)
 
-cb2 = DE.DiscreteCallback(condition2, affect2!, save_positions = save_positions)
+cb2 = DE.DiscreteCallback(condition2, affect2!; save_positions)
 
 cbs = DE.CallbackSet(cb, cb2)
 ```
@@ -237,8 +237,8 @@ Lastly we solve the problem. Note that we must pass `tstop` values of `5.0` and
 ```@example callback2
 const tstop = [5.0; 8.0]
 sol = DE.solve(prob, DE.Tsit5(), callback = cbs, tstops = tstop)
-import Plots;
-Plots.plot(sol);
+import Plots: plot
+plot(sol)
 ```
 
 It's clear from the plot how the controls affected the outcome.
@@ -259,7 +259,7 @@ Since the effect is supposed to occur every timestep, we use the trivial conditi
 
 ```@example callback3
 condition = function (u, t, integrator)
-    true
+    return true
 end
 ```
 
@@ -275,7 +275,7 @@ end
 function (p::AutoAbstolAffect)(integrator)
     p.curmax = max(p.curmax, integrator.u)
     integrator.opts.abstol = p.curmax * integrator.opts.reltol
-    DE.u_modified!(integrator, false)
+    return DE.derivative_discontinuity!(integrator, false)
 end
 ```
 
@@ -285,11 +285,11 @@ the absolute tolerance of the integrator as the algorithm states.
 Lastly, we can wrap it in a nice little constructor:
 
 ```@example callback3
-function AutoAbstol(save = true; init_curmax = 1e-6)
+function AutoAbstol(save = true; init_curmax = 1.0e-6)
     affect! = AutoAbstolAffect(init_curmax)
     condition = (u, t, integrator) -> true
     save_positions = (save, false)
-    DE.DiscreteCallback(condition, affect!, save_positions = save_positions)
+    return DE.DiscreteCallback(condition, affect!; save_positions)
 end
 ```
 
@@ -298,7 +298,8 @@ that we implemented. Now
 
 ```@example callback3
 import DifferentialEquations as DE
-cb = AutoAbstol(true; init_curmax = 1e-6)
+import OrdinaryDiffEqLowOrderRK: BS3
+cb = AutoAbstol(true; init_curmax = 1.0e-6)
 ```
 
 returns the callback that we created. We can then solve an equation using this
@@ -307,13 +308,11 @@ interface rather than the solve interface, we can step through one by one
 to watch the absolute tolerance increase:
 
 ```@example callback3
-function g(u, p, t)
-    -u[1]
-end
+g(u, p, t) = -u[1]
 u0 = 10.0
 const V = 1
 prob = DE.ODEProblem(g, u0, (0.0, 10.0))
-integrator = DE.init(prob, DE.BS3(), callback = cb)
+integrator = DE.init(prob, BS3(), callback = cb)
 at1 = integrator.opts.abstol
 DE.step!(integrator)
 at2 = integrator.opts.abstol
@@ -341,6 +340,7 @@ is the gravitational constant. This is the equation:
 function f(du, u, p, t)
     du[1] = u[2]
     du[2] = -p
+    return
 end
 ```
 
@@ -349,9 +349,8 @@ should always be positive, with an event occurring at 0.
 We thus want to check if the ball's height ever hits zero:
 
 ```@example callback4
-function condition(u, t, integrator) # Event when condition(u,t,integrator) == 0
-    u[1]
-end
+# Event when condition(u,t,integrator) == 0
+condition(u, t, integrator) = u[1]
 ```
 
 Notice that here we used the values `u` instead of the value from the `integrator`.
@@ -364,6 +363,7 @@ flip the velocity (the second variable)
 ```@example callback4
 function affect!(integrator)
     integrator.u[2] = -integrator.u[2]
+    return
 end
 ```
 
@@ -382,8 +382,8 @@ tspan = (0.0, 15.0)
 p = 9.8
 prob = DE.ODEProblem(f, u0, tspan, p)
 sol = DE.solve(prob, DE.Tsit5(), callback = cb)
-import Plots;
-Plots.plot(sol);
+import Plots: plot
+plot(sol)
 ```
 
 As you can see from the resulting image, DifferentialEquations.jl is smart enough
@@ -400,7 +400,7 @@ u0 = [50.0, 0.0]
 tspan = (0.0, 100.0)
 prob = DE.ODEProblem(f, u0, tspan, p)
 sol = DE.solve(prob, DE.Tsit5(), callback = cb)
-Plots.plot(sol)
+plot(sol)
 ```
 
 #### Handling Changing Dynamics and Exactness
@@ -413,18 +413,19 @@ the bounce. This looks as follows:
 function dynamics!(du, u, p, t)
     du[1] = u[2]
     du[2] = p[1] * -9.8
+    return
 end
 function floor_aff!(int)
     int.p[1] = 0
     int.u[2] = 0
-    @show int.u[1], int.t
+    return @show int.u[1], int.t
 end
 floor_event = DE.ContinuousCallback(condition, floor_aff!)
 u0 = [1.0, 0.0]
 p = [1.0]
 prob = DE.ODEProblem{true}(dynamics!, u0, (0.0, 1.75), p)
 sol = DE.solve(prob, DE.Tsit5(), callback = floor_event)
-Plots.plot(sol)
+plot(sol)
 ```
 
 Notice that at the end, the ball is not at `0.0` like the condition would let
@@ -437,12 +438,13 @@ value of `u[1] = -1.2647055847076505e-15`. You can see this by changing the
 `rootfind` argument of the callback:
 
 ```@example callback4
-floor_event = DE.ContinuousCallback(condition, floor_aff!, rootfind = DE.SciMLBase.RightRootFind)
+import SciMLBase
+floor_event = DE.ContinuousCallback(condition, floor_aff!, rootfind = SciMLBase.RightRootFind)
 u0 = [1.0, 0.0]
 p = [1.0]
 prob = DE.ODEProblem{true}(dynamics!, u0, (0.0, 1.75), p)
 sol = DE.solve(prob, DE.Tsit5(), callback = floor_event)
-sol[end] # [-1.2647055847076505e-15, 0.0]
+sol.u[end] # [-1.2647055847076505e-15, 0.0]
 ```
 
 What this means is that there is no 64-bit floating-point number `t` such that
@@ -460,13 +462,14 @@ function floor_aff!(int)
     int.u[1] = 0
     int.u[2] = 0
     @show int.u[1], int.t
+    return
 end
 floor_event = DE.ContinuousCallback(condition, floor_aff!)
 u0 = [1.0, 0.0]
 p = [1.0]
 prob = DE.ODEProblem{true}(dynamics!, u0, (0.0, 1.75), p)
 sol = DE.solve(prob, DE.Tsit5(), callback = floor_event)
-sol[end] # [0.0,0.0]
+sol.u[end] # [0.0,0.0]
 ```
 
 and now the sticky behavior is perfect to the floating-point.
@@ -483,18 +486,20 @@ find the accumulation point. Let's watch!
 function dynamics!(du, u, p, t)
     du[1] = u[2]
     du[2] = -9.8
+    return
 end
 function floor_aff!(int)
     int.u[2] *= -0.5
     int.p[1] += 1
     int.p[2] = int.t
+    return
 end
 floor_event = DE.ContinuousCallback(condition, floor_aff!)
 u0 = [1.0, 0.0]
 p = [0.0, 0.0]
 prob = DE.ODEProblem{true}(dynamics!, u0, (0.0, 2.0), p)
 sol = DE.solve(prob, DE.Tsit5(), callback = floor_event)
-Plots.plot(sol)
+plot(sol)
 ```
 
 From the readout, we can see the ball only bounced 8 times before it went below
@@ -537,10 +542,11 @@ looks as follows:
 function dynamics!(du, u, p, t)
     du[1] = u[2]
     du[2] = p[1] * -9.8
+    return
 end
 function floor_aff!(int)
     int.u[2] *= -0.5
-    if int.dt > 1e-12
+    if int.dt > 1.0e-12
         DE.set_proposed_dt!(int, (int.t - int.tprev) / 100)
     else
         int.u[1] = 0
@@ -549,13 +555,14 @@ function floor_aff!(int)
     end
     int.p[2] += 1
     int.p[3] = int.t
+    return
 end
 floor_event = DE.ContinuousCallback(condition, floor_aff!)
 u0 = [1.0, 0.0]
 p = [1.0, 0.0, 0.0]
 prob = DE.ODEProblem{true}(dynamics!, u0, (0.0, 2.0), p)
 sol = DE.solve(prob, DE.Tsit5(), callback = floor_event)
-Plots.plot(sol)
+plot(sol)
 ```
 
 With this corrected version, we see that after 41 bounces, the accumulation
@@ -563,11 +570,11 @@ point is reached at `t = 1.355261854357056`. To really see the accumulation,
 let's zoom in:
 
 ```@example callback4
-p1 = Plots.plot(sol, idxs = 1, tspan = (1.25, 1.40))
-p2 = Plots.plot(sol, idxs = 1, tspan = (1.35, 1.36))
-p3 = Plots.plot(sol, idxs = 1, tspan = (1.354, 1.35526))
-p4 = Plots.plot(sol, idxs = 1, tspan = (1.35526, 1.35526185))
-Plots.plot(p1, p2, p3, p4)
+p1 = plot(sol, idxs = 1, tspan = (1.25, 1.4))
+p2 = plot(sol, idxs = 1, tspan = (1.35, 1.36))
+p3 = plot(sol, idxs = 1, tspan = (1.354, 1.35526))
+p4 = plot(sol, idxs = 1, tspan = (1.35526, 1.35526185))
+plot(p1, p2, p3, p4)
 ```
 
 I think Zeno would be proud of our solution.
@@ -586,6 +593,7 @@ u0 = [1.0, 0.0]
 function fun2(du, u, p, t)
     du[2] = -u[1]
     du[1] = u[2]
+    return
 end
 tspan = (0.0, 10.0)
 prob = DE.ODEProblem(fun2, u0, tspan)
@@ -614,8 +622,8 @@ condition(u, t, integrator) = u[2]
 affect!(integrator) = DE.terminate!(integrator)
 cb = DE.ContinuousCallback(condition, affect!)
 sol = DE.solve(prob, DE.Tsit5(), callback = cb)
-import Plots;
-Plots.plot(sol);
+import Plots: plot
+plot(sol);
 ```
 
 Note that this uses rootfinding to approximate the “exact” moment of the crossing.
@@ -628,7 +636,7 @@ sol.t[end] # 3.1415902502224307
 Using a more accurate integration increases the accuracy of this prediction:
 
 ```@example callback4
-sol = DE.solve(prob, DE.Vern8(), callback = cb, reltol = 1e-12, abstol = 1e-12)
+sol = DE.solve(prob, DE.Vern8(), callback = cb, reltol = 1.0e-12, abstol = 1.0e-12)
 #π = 3.141592653589703...
 sol.t[end] # 3.1415926535896035
 ```
@@ -642,7 +650,7 @@ condition(u, t, integrator) = u[2]
 affect!(integrator) = DE.terminate!(integrator)
 cb = DE.ContinuousCallback(condition, nothing, affect!)
 sol = DE.solve(prob, DE.Tsit5(), callback = cb)
-Plots.plot(sol)
+plot(sol)
 ```
 
 Notice that passing only one `affect!` is the same as
@@ -665,6 +673,7 @@ function f(du, u, p, t)
     for i in 1:length(u)
         du[i] = α * u[i]
     end
+    return
 end
 ```
 
@@ -672,9 +681,8 @@ Our model is that, whenever the protein `X` gets to a concentration of 1, it
 triggers a cell division. So we check to see if any concentrations hit 1:
 
 ```@example callback5
-function condition(u, t, integrator) # Event when condition(u,t,integrator) == 0
-    1 - maximum(u)
-end
+# Event when condition(u,t,integrator) == 0
+condition(u, t, integrator) = 1 - maximum(u)
 ```
 
 Again, recall that this function finds events as when `condition==0`,
@@ -688,11 +696,11 @@ the values of these two cells at the time of the event:
 function affect!(integrator)
     u = integrator.u
     maxidx = findmax(u)[2]
-    DE.resize!(integrator, length(u) + 1)
+    resize!(integrator, length(u) + 1)
     Θ = rand()
     u[maxidx] = Θ
     u[end] = 1 - Θ
-    nothing
+    return
 end
 ```
 
@@ -707,7 +715,7 @@ callback = DE.ContinuousCallback(condition, affect!)
 u0 = [0.2]
 tspan = (0.0, 10.0)
 prob = DE.ODEProblem(f, u0, tspan)
-sol = DE.solve(prob, callback = callback)
+sol = DE.solve(prob; callback)
 ```
 
 The plot recipes do not have a way of handling the changing size, but we can
@@ -716,9 +724,11 @@ many cells there are at each time. Since these are discrete values, we calculate
 and plot them directly:
 
 ```@example callback5
-import Plots
-Plots.plot(sol.t, map((x) -> length(x), sol[:]), lw = 3,
-    ylabel = "Number of Cells", xlabel = "Time")
+import Plots: plot
+plot(
+    sol.t, map(length, sol[:]), lw = 3,
+    ylabel = "Number of Cells", xlabel = "Time"
+)
 ```
 
 Now let's check in on a cell. We can still use the interpolation to get a nice
@@ -726,8 +736,10 @@ plot of the concentration of cell 1 over time. This is done with the command:
 
 ```@example callback5
 ts = range(0, stop = 10, length = 100)
-Plots.plot(ts, map((x) -> x[1], sol.(ts)), lw = 3,
-    ylabel = "Amount of X in Cell 1", xlabel = "Time")
+plot(
+    ts, map(first, sol.(ts)), lw = 3,
+    ylabel = "Amount of X in Cell 1", xlabel = "Time"
+)
 ```
 
 Notice that every time it hits 1 the cell divides, giving cell 1 a random amount
@@ -754,6 +766,7 @@ function f(du, u, p, t)
     du[2] = -p
     du[3] = u[4]
     du[4] = 0.0
+    return
 end
 ```
 
@@ -763,6 +776,7 @@ where `u[1]` denotes `y`-coordinate, `u[2]` denotes velocity in `y`-direction, `
 function condition(out, u, t, integrator) # Event when condition(out,u,t,integrator) == 0
     out[1] = u[1]
     out[2] = (u[3] - 10.0)u[3]
+    return
 end
 
 function affect!(integrator, idx)
@@ -771,6 +785,7 @@ function affect!(integrator, idx)
     elseif idx == 2
         integrator.u[4] = -0.9integrator.u[4]
     end
+    return
 end
 import DifferentialEquations as DE
 cb = DE.VectorContinuousCallback(condition, affect!, 2)
@@ -785,7 +800,7 @@ u0 = [50.0, 0.0, 0.0, 2.0]
 tspan = (0.0, 15.0)
 p = 9.8
 prob = DE.ODEProblem(f, u0, tspan, p)
-sol = DE.solve(prob, DE.Tsit5(), callback = cb, dt = 1e-3, adaptive = false)
-import Plots;
-Plots.plot(sol, idxs = (1, 3));
+sol = DE.solve(prob, DE.Tsit5(), callback = cb, dt = 1.0e-3, adaptive = false)
+import Plots: plot
+plot(sol, idxs = (1, 3));
 ```

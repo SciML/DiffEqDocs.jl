@@ -6,6 +6,16 @@ options for controlling the dependency sizing and the compilation caching
 behavior to further refine this trade-off. The following methods are
 available for such controls.
 
+!!! note "DifferentialEquations.jl v8: scope reduction"
+    From v8 onwards, `using DifferentialEquations` only loads the ODE
+    solvers (i.e. `OrdinaryDiffEq`); the SDE / DDE / BVP / Jump / SteadyState /
+    Sundials / LinearSolve / NonlinearSolve / Optimization solver families
+    are no longer re-exported by the umbrella. The "use only the package
+    you need" pattern described on this page is therefore now the default
+    (and required) workflow for non-ODE solvers — see the
+    [scope-reduction migration table](@ref ordinarydiffeq_v7_migration) for
+    the full topic → package mapping.
+
 ## Controlling Function Specialization and Precompilation
 
 By default, DifferentialEquations.jl solvers make use of function wrapping
@@ -48,16 +58,17 @@ For example, to turn off precompilation for non-default problem types
 (specialization levels) and all stiff/implicit/low-storage solvers,
 you can execute the following code in your active project.
 
-```
-import Preferences, UUIDs
-Preferences.set_preferences!(UUIDs.UUID("1dea7af3-3e70-54e6-95c3-0bf5283fa5ed"), "PrecompileNonStiff" => true)
-Preferences.set_preferences!(UUIDs.UUID("1dea7af3-3e70-54e6-95c3-0bf5283fa5ed"), "PrecompileStiff" => false)
-Preferences.set_preferences!(UUIDs.UUID("1dea7af3-3e70-54e6-95c3-0bf5283fa5ed"), "PrecompileAutoSwitch" => false)
-Preferences.set_preferences!(UUIDs.UUID("1dea7af3-3e70-54e6-95c3-0bf5283fa5ed"), "PrecompileLowStorage" => false)
-Preferences.set_preferences!(UUIDs.UUID("1dea7af3-3e70-54e6-95c3-0bf5283fa5ed"), "PrecompileDefaultSpecialize" => true)
-Preferences.set_preferences!(UUIDs.UUID("1dea7af3-3e70-54e6-95c3-0bf5283fa5ed"), "PrecompileAutoSpecialize" => false)
-Preferences.set_preferences!(UUIDs.UUID("1dea7af3-3e70-54e6-95c3-0bf5283fa5ed"), "PrecompileFunctionWrapperSpecialize" => false)
-Preferences.set_preferences!(UUIDs.UUID("1dea7af3-3e70-54e6-95c3-0bf5283fa5ed"), "PrecompileNoSpecialize" => false)
+```julia
+import Preferences: set_preferences!
+import UUIDs: UUID
+set_preferences!(UUID("1dea7af3-3e70-54e6-95c3-0bf5283fa5ed"), "PrecompileNonStiff" => true)
+set_preferences!(UUID("1dea7af3-3e70-54e6-95c3-0bf5283fa5ed"), "PrecompileStiff" => false)
+set_preferences!(UUID("1dea7af3-3e70-54e6-95c3-0bf5283fa5ed"), "PrecompileAutoSwitch" => false)
+set_preferences!(UUID("1dea7af3-3e70-54e6-95c3-0bf5283fa5ed"), "PrecompileLowStorage" => false)
+set_preferences!(UUID("1dea7af3-3e70-54e6-95c3-0bf5283fa5ed"), "PrecompileDefaultSpecialize" => true)
+set_preferences!(UUID("1dea7af3-3e70-54e6-95c3-0bf5283fa5ed"), "PrecompileAutoSpecialize" => false)
+set_preferences!(UUID("1dea7af3-3e70-54e6-95c3-0bf5283fa5ed"), "PrecompileFunctionWrapperSpecialize" => false)
+set_preferences!(UUID("1dea7af3-3e70-54e6-95c3-0bf5283fa5ed"), "PrecompileNoSpecialize" => false)
 ```
 
 This will create a `LocalPreferences.toml` file next to the currently active
@@ -102,56 +113,41 @@ so there is no issue here!
 
 For the add-on packages, you will normally need SciMLBase, the solver package
 you choose, and the add-on package. So for example, for predefined callbacks you
-would likely want SciMLBase+OrdinaryDiffEq+DiffEqCallbacks. If you aren't sure
-which package a specific command is from, then use `@which`. For example, from
-the callback docs we have:
+would likely want SciMLBase+OrdinaryDiffEq+DiffEqCallbacks. For example, the
+callback `ProbIntsUncertainty` lives in `DiffEqCallbacks` and the explicit Euler
+solver lives in `OrdinaryDiffEqLowOrderRK`, so this fully-explicit form replaces
+the old `using DifferentialEquations` shape:
 
 ```@example low_dep_1
-import DifferentialEquations as DE
+import OrdinaryDiffEq as ODE
+import OrdinaryDiffEqLowOrderRK: Euler
+import DiffEqCallbacks: ProbIntsUncertainty
+import SciMLBase: EnsembleProblem
 function fitz(du, u, p, t)
     V, R = u
     a, b, c = p
     du[1] = c * (V - V^3 / 3 + R)
     du[2] = -(1 / c) * (V - a - b * R)
-end
-u0 = [-1.0; 1.0]
-tspan = (0.0, 20.0)
-p = (0.2, 0.2, 3.0)
-prob = DE.ODEProblem(fitz, u0, tspan, p)
-cb = DE.ProbIntsUncertainty(0.2, 1)
-ensemble_prob = DE.EnsembleProblem(prob)
-sim = DE.solve(ensemble_prob, DE.Euler(), trajectories = 100, callback = cb, dt = 1 / 10)
-```
-
-If we wanted to know where `ProbIntsUncertainty(0.2,1)` came from, we can do:
-
-```@example low_dep_1
-import InteractiveUtils # hide
-InteractiveUtils.@which DE.ProbIntsUncertainty(0.2, 1)
-```
-
-This says it's in the DiffEqCallbacks.jl package. Thus in this case, we could have
-done
-
-```@example low_dep_2
-import OrdinaryDiffEq as ODE, DiffEqCallbacks as CB
-function fitz(du, u, p, t)
-    V, R = u
-    a, b, c = p
-    du[1] = c * (V - V^3 / 3 + R)
-    du[2] = -(1 / c) * (V - a - b * R)
+    return
 end
 u0 = [-1.0; 1.0]
 tspan = (0.0, 20.0)
 p = (0.2, 0.2, 3.0)
 prob = ODE.ODEProblem(fitz, u0, tspan, p)
-cb = CB.ProbIntsUncertainty(0.2, 1)
-ensemble_prob = ODE.EnsembleProblem(prob)
-sim = ODE.solve(ensemble_prob, ODE.Euler(), trajectories = 100, callback = cb, dt = 1 / 10)
+cb = ProbIntsUncertainty(0.2, 1)
+ensemble_prob = EnsembleProblem(prob)
+sim = ODE.solve(ensemble_prob, Euler(), trajectories = 100, callback = cb, dt = 1 / 10)
 ```
 
-instead of the full `using DifferentialEquations`. Note that due to the way
-Julia dependencies work, any internal function in the package will work. The only
-dependencies you need to explicitly `using` are the functions you are specifically
-calling. Thus, this method can be used to determine all of the DiffEq packages
-you are using.
+If you encounter an unfamiliar name and want to discover which package owns it,
+use `@which`:
+
+```@example low_dep_1
+import InteractiveUtils: @which # hide
+@which ProbIntsUncertainty(0.2, 1)
+```
+
+Note that due to the way Julia dependencies work, any internal function in the
+package will work. The only dependencies you need to explicitly `using` are the
+functions you are specifically calling. Thus, this method can be used to
+determine all of the DiffEq packages you are using.

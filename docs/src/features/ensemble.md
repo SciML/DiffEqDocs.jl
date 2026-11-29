@@ -13,11 +13,13 @@ to specific answers, and compute summary statistics on the results.
 To perform a simulation on an ensemble of trajectories, define a `EnsembleProblem`. The constructor is:
 
 ```julia
-EnsembleProblem(prob::DEProblem;
-    output_func = (sol, i) -> (sol, false),
-    prob_func = (prob, i, repeat) -> (prob),
+EnsembleProblem(
+    prob::AbstractDEProblem;
+    output_func = (sol, ctx) -> (sol, false),
+    prob_func = (prob, ctx) -> (prob),
     reduction = (u, data, I) -> (append!(u, data), false),
-    u_init = [], safetycopy = prob_func !== DEFAULT_PROB_FUNC)
+    u_init = [], safetycopy = prob_func !== DEFAULT_PROB_FUNC
+)
 ```
 
   - `output_func`: The function determines what is saved from the solution to the
@@ -25,10 +27,12 @@ EnsembleProblem(prob::DEProblem;
     `(out,rerun)` where `out` is the output and `rerun` is a boolean which
     designates whether to rerun.
   - `prob_func`: The function by which the problem is to be modified. `prob`
-    is the problem, `i` is the unique id `1:trajectories` for the problem, and
-    `repeat` is the iteration of the repeat. At first, it is `1`, but if
-    `rerun` was true this will be `2`, `3`, etc. counting the number of times
-    problem `i` has been repeated.
+    is the problem and `ctx` is an `EnsembleContext` carrying per-trajectory
+    metadata. Use `ctx.sim_id` for the unique id in `1:trajectories`, and
+    `ctx.repeat` for the rerun counter (starts at `1`; if `rerun` was true on
+    the previous call it increments to `2`, `3`, etc.). Other available
+    fields include `ctx.rng` (per-trajectory RNG or `nothing`), `ctx.sim_seed`,
+    and `ctx.master_rng`.
   - `reduction`: This function determines how to reduce the data in each batch.
     Defaults to appending the `data` into `u`, initialised via `u_init`, from
     the batches. `I` is a range of indices giving the trajectories corresponding
@@ -49,9 +53,9 @@ EnsembleProblem(prob::DEProblem;
 One can specify a function `prob_func` which changes the problem. For example:
 
 ```julia
-function prob_func(prob, i, repeat)
+function prob_func(prob, ctx)
     @. prob.u0 = randn() * prob.u0
-    prob
+    return prob
 end
 ```
 
@@ -61,20 +65,21 @@ problem types are immutable, it uses `.=`. Otherwise, one can just create
 a new problem type:
 
 ```julia
-function prob_func(prob, i, repeat)
-    @. prob.u0 = u0_arr[i]
-    prob
+function prob_func(prob, ctx)
+    @. prob.u0 = u0_arr[ctx.sim_id]
+    return prob
 end
 ```
 
 If your function is a `ParameterizedFunction`,
 you can do similar modifications to `prob.f` to perform a parameter search. The `output_func`
-is a reduction function. Its arguments are the generated solution and the unique
-index for the run. For example, if we wish to only save the 2nd coordinate
-at the end of each solution, we can do:
+is a reduction function. Its arguments are the generated solution and the
+`EnsembleContext` for the run (use `ctx.sim_id` for the unique index).
+For example, if we wish to only save the 2nd coordinate at the end of each
+solution, we can do:
 
 ```julia
-output_func(sol, i) = (sol[end, 2], false)
+output_func(sol, ctx) = (sol[end, 2], false)
 ```
 
 Thus, the ensemble simulation would return as its data an array which is the
@@ -271,11 +276,11 @@ achieved with
 [`@everywhere` macro](https://docs.julialang.org/en/v1.2/stdlib/Distributed/#Distributed.@everywhere):
 
 ```julia
-import Distributed
+import Distributed: addprocs, @everywhere
 import DifferentialEquations as DE
-import Plots
+import Plots: plot
 
-Distributed.addprocs()
+addprocs()
 @everywhere import DifferentialEquations as DE
 ```
 
@@ -293,7 +298,7 @@ Here, we will take the base problem, multiply the initial condition by a `rand()
 and use that for calculating the trajectory:
 
 ```julia
-@everywhere function prob_func(prob, i, repeat)
+@everywhere function prob_func(prob, ctx)
     DE.remake(prob, u0 = rand() * prob.u0)
 end
 ```
@@ -301,14 +306,14 @@ end
 Now we build and solve the `EnsembleProblem` with this base problem and `prob_func`:
 
 ```julia
-ensemble_prob = DE.EnsembleProblem(prob, prob_func = prob_func)
+ensemble_prob = DE.EnsembleProblem(prob; prob_func)
 sim = DE.solve(ensemble_prob, DE.Tsit5(), DE.EnsembleDistributed(), trajectories = 10)
 ```
 
 We can use the plot recipe to plot what the 10 ODEs look like:
 
 ```julia
-Plots.plot(sim, linealpha = 0.4)
+plot(sim, linealpha = 0.4)
 ```
 
 We note that if we wanted to find out what the initial condition was for a given
@@ -330,13 +335,11 @@ use the `@everywhere` macro. Instead, the same problem can be implemented simply
 ```@example ensemble1_2
 import DifferentialEquations as DE
 prob = DE.ODEProblem((u, p, t) -> 1.01u, 0.5, (0.0, 1.0))
-function prob_func(prob, i, repeat)
-    DE.remake(prob, u0 = rand() * prob.u0)
-end
-ensemble_prob = DE.EnsembleProblem(prob, prob_func = prob_func)
+prob_func(prob, ctx) = DE.remake(prob, u0 = rand() * prob.u0)
+ensemble_prob = DE.EnsembleProblem(prob; prob_func)
 sim = DE.solve(ensemble_prob, DE.Tsit5(), DE.EnsembleThreads(), trajectories = 10)
-import Plots;
-Plots.plot(sim);
+import Plots: plot
+plot(sim)
 ```
 
 The number of threads to be used has to be defined outside of Julia, in
@@ -345,18 +348,16 @@ the environmental variable `JULIA_NUM_THREADS` (see Julia's [documentation](http
 ### Pre-Determined Initial Conditions
 
 Often, you may already know what initial conditions you want to use. This
-can be specified by the `i` argument of the `prob_func`. This `i` is the unique
-index of each trajectory. So, if we have `trajectories=100`, then we have `i` as
-some index in `1:100`, and it's different for each trajectory.
+can be specified via `ctx.sim_id` inside the `prob_func`. This is the unique
+index of each trajectory. So, if we have `trajectories=100`, then `ctx.sim_id`
+takes some value in `1:100`, different for each trajectory.
 
 So, if we wanted to use a grid of evenly spaced initial conditions from `0` to `1`,
 we could simply index the `linspace` type:
 
 ```@example ensemble1_3
 initial_conditions = range(0, stop = 1, length = 100)
-function prob_func(prob, i, repeat)
-    DE.remake(prob, u0 = initial_conditions[i])
-end
+prob_func(prob, ctx) = DE.remake(prob, u0 = initial_conditions[ctx.sim_id])
 ```
 
 It's worth noting that if you run this code successfully, there will be no visible output.
@@ -371,6 +372,7 @@ drift component:
 function f(du, u, p, t)
     du[1] = p[1] * u[1] - p[2] * u[1] * u[2]
     du[2] = -3 * u[2] + u[1] * u[2]
+    return
 end
 ```
 
@@ -380,6 +382,7 @@ For our noise function, we will use multiplicative noise:
 function g(du, u, p, t)
     du[1] = p[3] * u[1]
     du[2] = p[4] * u[2]
+    return
 end
 ```
 
@@ -387,8 +390,9 @@ Now we build the SDE with these functions:
 
 ```@example ensemble2
 import DifferentialEquations as DE
+import StochasticDiffEq: EnsembleProblem, SDEProblem, SRIW1, solve
 p = [1.5, 1.0, 0.1, 0.1]
-prob = DE.SDEProblem(f, g, [1.0, 1.0], (0.0, 10.0), p)
+prob = SDEProblem(f, g, [1.0, 1.0], (0.0, 10.0), p)
 ```
 
 This is the base problem for our study. What would like to do with this experiment
@@ -403,7 +407,7 @@ Once again, we do this with a `prob_func`, and here we modify the parameters in
 # capture that local `p` which isn't redefined anywhere in that local scope.
 # This allows it to be type stable.
 prob_func = let p = p
-    (prob, i, repeat) -> begin
+    (prob, ctx) -> begin
         x = 0.3rand(2)
         DE.remake(prob, p = [p[1], p[2], x[1], x[2]])
     end
@@ -413,15 +417,15 @@ end
 Now we solve the problem 10 times and plot all of the trajectories in phase space:
 
 ```@example ensemble2
-ensemble_prob = DE.EnsembleProblem(prob, prob_func = prob_func)
-sim = DE.solve(ensemble_prob, DE.SRIW1(), trajectories = 10);
+ensemble_prob = EnsembleProblem(prob; prob_func)
+sim = solve(ensemble_prob, SRIW1(), trajectories = 10);
 nothing # hide
 ```
 
 ```@example ensemble2
-import Plots;
-Plots.plot(sim, linealpha = 0.6, color = :blue, idxs = (0, 1), title = "Phase Space Plot");
-Plots.plot!(sim, linealpha = 0.6, color = :red, idxs = (0, 2), title = "Phase Space Plot")
+import Plots: plot, plot!
+plot(sim, linealpha = 0.6, color = :blue, idxs = (0, 1), title = "Phase Space Plot");
+plot!(sim, linealpha = 0.6, color = :red, idxs = (0, 2), title = "Phase Space Plot")
 ```
 
 We can then summarize this information with the mean/variance bounds using a
@@ -430,7 +434,7 @@ units and directly plot the summary:
 
 ```@example ensemble2
 summ = DE.EnsembleSummary(sim, 0:0.1:10)
-Plots.plot(summ, fillalpha = 0.5)
+plot(summ, fillalpha = 0.5)
 ```
 
 Note that here we used the quantile bounds, which default to `[0.05,0.95]` in
@@ -445,9 +449,7 @@ the standard error of the mean for the final time point below our tolerance
 to discard the rest of the data.
 
 ```@example ensemble3
-function output_func(sol, i)
-    last(sol), false
-end
+output_func(sol, ctx) = (sol.u[end], false)
 ```
 
 Our `prob_func` will simply randomize the initial condition:
@@ -457,9 +459,7 @@ import DifferentialEquations as DE
 # Linear ODE which starts at 0.5 and solves from t=0.0 to t=1.0
 prob = DE.ODEProblem((u, p, t) -> 1.01u, 0.5, (0.0, 1.0))
 
-function prob_func(prob, i, repeat)
-    DE.remake(prob, u0 = rand() * prob.u0)
-end
+prob_func(prob, ctx) = DE.remake(prob, u0 = rand() * prob.u0)
 ```
 
 Our reduction function will append the data from the current batch to the previous
@@ -467,19 +467,20 @@ batch, and declare convergence if the standard error of the mean is calculated
 as sufficiently small:
 
 ```@example ensemble3
-import Statistics
+import Statistics: mean, var
 function reduction(u, batch, I)
     u = append!(u, batch)
-    finished = (Statistics.var(u) / sqrt(last(I))) / Statistics.mean(u) < 0.5
-    u, finished
+    finished = (var(u) / sqrt(last(I))) / mean(u) < 0.5
+    return u, finished
 end
 ```
 
 Then we can define and solve the problem:
 
 ```@example ensemble3
-prob2 = DE.EnsembleProblem(prob, prob_func = prob_func, output_func = output_func,
-    reduction = reduction, u_init = Vector{Float64}())
+prob2 = DE.EnsembleProblem(
+    prob; prob_func, output_func, reduction, u_init = Vector{Float64}()
+)
 sim = DE.solve(prob2, DE.Tsit5(), trajectories = 10000, batch_size = 20)
 ```
 
@@ -495,11 +496,8 @@ again. Instead of saving the solution at the end for each trajectory, we can ins
 save the running summation of the endpoints:
 
 ```@example ensemble3
-function reduction(u, batch, I)
-    u + sum(batch), false
-end
-prob2 = DE.EnsembleProblem(prob, prob_func = prob_func, output_func = output_func,
-    reduction = reduction, u_init = 0.0)
+reduction(u, batch, I) = (u + sum(batch), false)
+prob2 = DE.EnsembleProblem(prob; prob_func, output_func, reduction, u_init = 0.0)
 sim2 = DE.solve(prob2, DE.Tsit5(), trajectories = 100, batch_size = 20)
 ```
 
@@ -510,7 +508,7 @@ be the mean.
 ## Example 4: Using the Analysis Tools
 
 In this example, we will show how to analyze a `EnsembleSolution`. First, let's
-generate a 10 solution Monte Carlo experiment. For our problem, we will use a `4x2`
+generate a 10 solution Monte Carlo experiment. For our problem, we will use a 4×2
 system of linear stochastic differential equations:
 
 ```@example ensemble4
@@ -518,11 +516,13 @@ function f(du, u, p, t)
     for i in 1:length(u)
         du[i] = 1.01 * u[i]
     end
+    return
 end
 function σ(du, u, p, t)
     for i in 1:length(u)
         du[i] = 0.87 * u[i]
     end
+    return
 end
 import DifferentialEquations as DE
 prob = DE.SDEProblem(f, σ, ones(4, 2) / 2, (0.0, 1.0)) #prob_sde_2Dlinear
@@ -534,8 +534,9 @@ to make sure the steps all hit the same times. We thus set `adaptive=false` and
 explicitly give a `dt`.
 
 ```@example ensemble4
+import StochasticDiffEq: SRIW1
 prob2 = DE.EnsembleProblem(prob)
-sim = DE.solve(prob2, DE.SRIW1(), dt = 1 // 2^(3), trajectories = 10, adaptive = false);
+sim = DE.solve(prob2, SRIW1(), dt = 1 // 2^3, trajectories = 10, adaptive = false);
 @info "Ensemble solution computed with $(length(sim)) trajectories" # hide
 nothing # hide
 ```
@@ -574,7 +575,8 @@ compute covariance matrices similarly:
 
 ```@example ensemble4
 DE.EnsembleAnalysis.timeseries_steps_meancov(sim) # Use the time steps, assume fixed dt
-DE.EnsembleAnalysis.timeseries_point_meancov(sim, 0:(1 // 2 ^ (3)):1, 0:(1 // 2 ^ (3)):1) # Use time points, interpolate
+dt = 1 // 2^3
+DE.EnsembleAnalysis.timeseries_point_meancov(sim, 0:dt:1, 0:dt:1) # Use time points, interpolate
 ```
 
 For general analysis, we can build a `EnsembleSummary` type.
@@ -595,19 +597,19 @@ the differential equation, this can get messy, so let's only plot the
 3rd component:
 
 ```@example ensemble4
-import Plots;
-Plots.plot(summ; idxs = 3);
+import Plots: plot
+plot(summ; idxs = 3);
 ```
 
 We can change to errorbars instead of ribbons and plot two different
 indices:
 
 ```@example ensemble4
-Plots.plot(summ; idxs = (3, 5), error_style = :bars)
+plot(summ; idxs = (3, 5), error_style = :bars)
 ```
 
 Or we can simply plot the mean of every component over time:
 
 ```@example ensemble4
-Plots.plot(summ; error_style = :none)
+plot(summ; error_style = :none)
 ```

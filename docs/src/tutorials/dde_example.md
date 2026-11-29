@@ -19,14 +19,14 @@ In this example, we will solve [a model of breast cancer growth kinetics (Liu et
 
 ```math
 \begin{aligned}
-dx_{0} &= \frac{v_{0}}{1+\beta_{0}\left(x_{2}(t-\tau)\right)^{2}}\left(p_{0}-q_{0}\right)x_{0}(t)-d_{0}x_{0}(t)\\
-dx_{1} &= \frac{v_{0}}{1+\beta_{0}\left(x_{2}(t-\tau)\right)^{2}}\left(1-p_{0}+q_{0}\right)x_{0}(t)\\
-       &+ \frac{v_{1}}{1+\beta_{1}\left(x_{2}(t-\tau)\right)^{2}}\left(p_{1}-q_{1}\right)x_{1}(t)-d_{1}x_{1}(t)\\
-dx_{2} &= \frac{v_{1}}{1+\beta_{1}\left(x_{2}(t-\tau)\right)^{2}}\left(1-p_{1}+q_{1}\right)x_{1}(t)-d_{2}x_{2}(t)
+dx_0 &= \frac{v_0}{1 + β_0 \left(x_2(t-τ)\right)^2} \left(p_0 - q_0\right) x_0(t) - d_0 x_0(t) \\
+dx_1 &= \frac{v_0}{1 + β_0 \left(x_2(t-τ)\right)^2} \left(1 - p_0 + q_0\right) x_0(t) \\
+     &+ \frac{v_1}{1 + β_1 \left(x_2(t-τ)\right)^2} \left(p_1 - q_1\right) x_1(t) - d_1 x_1(t) \\
+dx_2 &= \frac{v_1}{1 + β_1 \left(x_2(t-τ)\right)^2} \left(1 - p_1 + q_1\right) x_1(t) - d_2 x_2(t)
 \end{aligned}
 ```
 
-For this problem, we note that ``\tau`` is constant, and thus we can use a method
+For this problem, we note that ``τ`` is constant, and thus we can use a method
 which exploits this behavior. We first write out the equation using the appropriate
 function signature. Most of the equation writing is the same, though we use the
 history function by first interpolating and then choosing the components. Thus,
@@ -36,22 +36,27 @@ no delays are written as in the ODE.
 Thus, the function for this model is given by:
 
 ```@example dde
-import DelayDiffEq as DDE, DifferentialEquations as DE
+import DelayDiffEq as DDE
+import DifferentialEquations: Tsit5
+import OrdinaryDiffEqLowOrderRK: RK4
 function bc_model(du, u, h, p, t)
     p0, q0, v0, d0, p1, q1, v1, d1, d2, beta0, beta1, tau = p
     hist3 = h(p, t - tau)[3]
-    du[1] = (v0 / (1 + beta0 * (hist3^2))) * (p0 - q0) * u[1] - d0 * u[1]
-    du[2] = (v0 / (1 + beta0 * (hist3^2))) * (1 - p0 + q0) * u[1] +
-            (v1 / (1 + beta1 * (hist3^2))) * (p1 - q1) * u[2] - d1 * u[2]
-    du[3] = (v1 / (1 + beta1 * (hist3^2))) * (1 - p1 + q1) * u[2] - d2 * u[3]
+    du[1] = (v0 / (1 + beta0 * hist3^2)) * (p0 - q0) * u[1] - d0 * u[1]
+    du[2] = (v0 / (1 + beta0 * hist3^2)) * (1 - p0 + q0) * u[1] +
+        (v1 / (1 + beta1 * hist3^2)) * (p1 - q1) * u[2] - d1 * u[2]
+    du[3] = (v1 / (1 + beta1 * hist3^2)) * (1 - p1 + q1) * u[2] - d2 * u[3]
+    return
 end
 ```
 
 Now we build a `DDEProblem`. The signature
 
 ```julia
-prob = DDE.DDEProblem(f, u0, h, tspan, p = SciMLBase.NullParameters();
-    constant_lags = [], dependent_lags = [], kwargs...)
+prob = DDE.DDEProblem(
+    f, u0, h, tspan, p = SciMLBase.NullParameters();
+    constant_lags = [], dependent_lags = [], kwargs...
+)
 ```
 
 is very similar to ODEs, where we now have to give the lags and a function `h`.
@@ -97,7 +102,7 @@ ODE solver method into a method for delay differential equations, which is highl
 efficient due to sweet compiler magic. A good choice is the order 5 method `DDE.Tsit5()`:
 
 ```@example dde
-alg = DDE.MethodOfSteps(DE.Tsit5())
+alg = DDE.MethodOfSteps(Tsit5())
 ```
 
 For lower tolerance solving, one can use the `DDE.BS3()` algorithm to good
@@ -119,8 +124,8 @@ event handling and other callbacks. The solution object has the same interface
 as for ODEs. For example, we can use the same plot recipes to view the results:
 
 ```@example dde
-import Plots
-Plots.plot(sol)
+import Plots: plot
+plot(sol)
 ```
 
 #### Speeding Up Interpolations with Idxs
@@ -141,10 +146,11 @@ and then our DDE is:
 const out = zeros(3) # Define a cache variable
 function bc_model(du, u, h, p, t)
     h(out, p, t - tau) # updates out to be the correct history function
-    du[1] = (v0 / (1 + beta0 * (out[3]^2))) * (p0 - q0) * u[1] - d0 * u[1]
-    du[2] = (v0 / (1 + beta0 * (out[3]^2))) * (1 - p0 + q0) * u[1] +
-            (v1 / (1 + beta1 * (out[3]^2))) * (p1 - q1) * u[2] - d1 * u[2]
-    du[3] = (v1 / (1 + beta1 * (out[3]^2))) * (1 - p1 + q1) * u[2] - d2 * u[3]
+    du[1] = (v0 / (1 + beta0 * out[3]^2)) * (p0 - q0) * u[1] - d0 * u[1]
+    du[2] = (v0 / (1 + beta0 * out[3]^2)) * (1 - p0 + q0) * u[1] +
+        (v1 / (1 + beta1 * out[3]^2)) * (p1 - q1) * u[2] - d1 * u[2]
+    du[3] = (v1 / (1 + beta1 * out[3]^2)) * (1 - p1 + q1) * u[2] - d2 * u[3]
+    return
 end
 ```
 
@@ -158,8 +164,9 @@ function bc_model(du, u, h, p, t)
     u3_past_sq = h(p, t - tau; idxs = 3)^2
     du[1] = (v0 / (1 + beta0 * (u3_past_sq))) * (p0 - q0) * u[1] - d0 * u[1]
     du[2] = (v0 / (1 + beta0 * (u3_past_sq))) * (1 - p0 + q0) * u[1] +
-            (v1 / (1 + beta1 * (u3_past_sq))) * (p1 - q1) * u[2] - d1 * u[2]
+        (v1 / (1 + beta1 * (u3_past_sq))) * (p1 - q1) * u[2] - d1 * u[2]
     du[3] = (v1 / (1 + beta1 * (u3_past_sq))) * (1 - p1 + q1) * u[2] - d2 * u[3]
+    return
 end
 ```
 
@@ -191,19 +198,19 @@ You might have noticed DifferentialEquations.jl allows you to solve problems
 with undeclared delays, since you can interpolate `h` at any value. This is
 a feature, but use it with caution. Undeclared delays can increase the error
 in the solution. It's recommended that you use a method with a residual control,
-such as `MethodOfSteps(DDE.RK4())` whenever there are undeclared delays. With this,
+such as `MethodOfSteps(RK4())` whenever there are undeclared delays. With this,
 you can use interpolated derivatives, solve functional differential equations
 by using quadrature on the interpolant, etc. However, note that residual control
 solves with a low level of accuracy, so the tolerances should be made very small,
 and the solution should not be trusted for more than 2-3 decimal places.
 
-Note: `MethodOfSteps(DDE.RK4())` with undeclared delays is similar to MATLAB's
+Note: `MethodOfSteps(RK4())` with undeclared delays is similar to MATLAB's
 `ddesd`. Thus, for example, the following is similar to solving the example
 from above with residual control:
 
 ```@example dde
 prob = DDE.DDEProblem(bc_model, u0, h, tspan)
-alg = DDE.MethodOfSteps(DE.RK4())
+alg = DDE.MethodOfSteps(RK4())
 sol = DDE.solve(prob, alg);
 nothing # hide
 ```
@@ -224,7 +231,7 @@ dependent lags and solving with a `MethodOfSteps` algorithm:
 
 ```@example dde
 prob = DDE.DDEProblem(bc_model, u0, h, tspan; dependent_lags = ((u, p, t) -> tau,))
-alg = DDE.MethodOfSteps(DE.Tsit5())
+alg = DDE.MethodOfSteps(Tsit5())
 sol = DDE.solve(prob, alg);
 nothing # hide
 ```

@@ -3,7 +3,7 @@
 In this tutorial, we'll be solving the heat equation:
 
 ```math
-∂_t T = α ∇²T + β \sin(γ z)
+\frac{∂T}{∂t} = α ∇²T + β \sin(γ z)
 ```
 
 with boundary conditions: ``∇T(z=a) = ∇T_\text{bottom}`` and ``T(z=b) = T_\text{top}``. We'll solve these equations numerically using Finite Difference Method on cell faces. The same exercise could easily be done on cell centers.
@@ -13,30 +13,32 @@ with boundary conditions: ``∇T(z=a) = ∇T_\text{bottom}`` and ``T(z=b) = T_\t
 First, we'll use / import some packages:
 
 ```@example diffusionimplicit
-import Plots
-import LinearAlgebra
+import Plots: plot, plot!
+import LinearAlgebra: Tridiagonal
 import DiffEqBase
-import OrdinaryDiffEqBDF as BDF
-import SciMLBase, SciMLOperators
+import OrdinaryDiffEqBDF: IMEXEuler
+import SciMLBase
+import SciMLOperators: MatrixOperator
 ```
 
 Next, we'll define some global problem parameters:
 
 ```@example diffusionimplicit
-a, b, n = 0, 1, 10               # zmin, zmax, number of cells
-n̂_min, n̂_max = -1, 1            # Outward facing unit vectors
-α = 100;                        # thermal diffusivity, larger means more stiff
-β, γ = 10000, π;                # source term coefficients
-Δt = 1000;                      # timestep size
-N_t = 10;                       # number of timesteps to take
-FT = Float64;                   # float type
+a, b, n = 0, 1, 10                  # zmin, zmax, number of cells
+n̂_min, n̂_max = -1, 1                # Outward facing unit vectors
+α = 100;                            # thermal diffusivity, larger means more stiff
+β, γ = 10000, π;                    # source term coefficients
+Δt = 1000;                          # timestep size
+N_t = 10;                           # number of timesteps to take
+FT = Float64;                       # float type
 Δz = FT(b - a) / FT(n)
 Δz² = Δz^2;
-∇²_op = [1 / Δz², -2 / Δz², 1 / Δz²]; # interior Laplacian operator
-∇T_bottom = 10;                 # Temperature gradient at the top
-T_top = 1;                      # Temperature at the bottom
+∇²_op = [1, -2, 1] ./ Δz²;          # interior Laplacian operator
+∇T_bottom = 10;                     # Temperature gradient at the top
+T_top = 1;                          # Temperature at the bottom
 S(z) = β * sin(γ * z)               # source term, (sin for easy integration)
 zf = range(a, b, length = n + 1);   # coordinates on cell faces
+nothing # hide
 ```
 
 ## Derivation of analytic solution
@@ -115,8 +117,8 @@ the Dirichlet boundary stencil & source:
 
 ```math
 \begin{align*}
-∂_t T &= α \frac{T[i-1]+T[b]-2 T[i]}{Δz²} + S \\
-∂_t T &= α \frac{T[i-1]-2 T[i]}{Δz²} + S + α \frac{T[b]}{Δz²}
+\frac{∂T}{∂t} &= α \frac{T[i-1]+T[b]-2 T[i]}{Δz²} + S \\
+\frac{∂T}{∂t} &= α \frac{T[i-1]-2 T[i]}{Δz²} + S + α \frac{T[b]}{Δz²}
 \end{align*}
 ```
 
@@ -124,8 +126,8 @@ and Neumann boundary stencil & source:
 
 ```math
 \begin{align*}
-∇T_\text{bottom} n̂ = \frac{T[g] - T[i]}{2Δz}, \qquad    n̂ = [-1,1] ∈ [z_\text{min},z_\text{max}] \\
-T[i] + 2 Δz ∇T_\text{bottom} n̂ = T[g] \\
+∇T_\text{bottom} n̂ &= \frac{T[g] - T[i]}{2Δz}, &    n̂ = [-1,1] ∈ [z_\text{min},z_\text{max}] \\
+T[i] + 2 Δz ∇T_\text{bottom} n̂ &= T[g] \\
 ∂_t T &= α \frac{\frac{(T[i] + 2 Δz ∇T_\text{bottom} n̂) - T[b]}{Δz} - \frac{T[b] - T[i]}{Δz}}{Δz} + S \\
 ∂_t T &= α \frac{\frac{T[i] - T[b]}{Δz} - \frac{T[b] - T[i]}{Δz}}{Δz} + S + α 2 Δz \frac{∇T_\text{bottom}}{Δz²} \\
 ∂_t T &= α \frac{2 T[i] - 2 T[b]}{Δz²} + S + 2α \frac{∇T_\text{bottom} n̂}{Δz}
@@ -136,9 +138,11 @@ T[i] + 2 Δz ∇T_\text{bottom} n̂ = T[g] \\
 
 ```@example diffusionimplicit
 # Initialize interior and boundary stencils:
-∇² = LinearAlgebra.Tridiagonal(ones(FT, n) .* ∇²_op[1],
+∇² = Tridiagonal(
+    ones(FT, n) .* ∇²_op[1],
     ones(FT, n + 1) .* ∇²_op[2],
-    ones(FT, n) .* ∇²_op[3]);
+    ones(FT, n) .* ∇²_op[3]
+);
 
 # Modify boundary stencil to account for BCs
 
@@ -160,6 +164,7 @@ Here, we'll compute the boundary source ``\left(\frac{α T[b]}{Δz²}\right)``
 AT_b = zeros(FT, n + 1);
 AT_b[1] = α * 2 / Δz * ∇T_bottom * n̂_min;
 AT_b[end - 1] = α * T_top / Δz²;
+nothing # hide
 ```
 
 ## Set initial condition
@@ -192,19 +197,23 @@ params = (; n)
 
 tspan = (FT(0), N_t * FT(Δt))
 
-prob = SciMLBase.SplitODEProblem(SciMLOperators.MatrixOperator(D),
+prob = SciMLBase.SplitODEProblem(
+    MatrixOperator(D),
     rhs!,
     T,
     tspan,
-    params)
-alg = BDF.IMEXEuler()
+    params
+)
+alg = IMEXEuler()
 println("Solving...")
-sol = SciMLBase.solve(prob,
+sol = SciMLBase.solve(
+    prob,
     alg,
     dt = Δt,
     saveat = range(FT(0), N_t * FT(Δt), length = 5),
     progress = true,
-    progress_message = (dt, u, p, t) -> t);
+    progress_message = (dt, u, p, t) -> t
+);
 ```
 
 # Visualizing results
@@ -214,14 +223,18 @@ Now, let's visualize the results of the solution and error:
 ```@example diffusionimplicit
 T_end = sol.u[end]
 
-p1 = Plots.plot(zf, T_analytic.(zf), label = "analytic", markershape = :circle,
-    markersize = 6)
-p1 = Plots.plot!(p1, zf, T_end, label = "numerical", markershape = :diamond)
-p1 = Plots.plot!(p1, title = "T ∈ cell faces")
+p1 = plot(
+    zf, T_analytic.(zf), label = "analytic",
+    markershape = :circle, markersize = 6
+)
+p1 = plot!(p1, zf, T_end, label = "numerical", markershape = :diamond)
+p1 = plot!(p1, title = "T ∈ cell faces")
 
-p2 = Plots.plot(zf, abs.(T_end .- T_analytic.(zf)), label = "error", markershape = :circle,
-    markersize = 6)
-p2 = Plots.plot!(p2, title = "T ∈ cell faces")
+p2 = plot(
+    zf, abs.(T_end .- T_analytic.(zf)), label = "error",
+    markershape = :circle, markersize = 6
+)
+p2 = plot!(p2, title = "T ∈ cell faces")
 
-Plots.plot(p1, p2)
+plot(p1, p2)
 ```

@@ -40,7 +40,7 @@ an ODE solve improves as you decrease the tolerance, so you may want to try a
 smaller `abstol` and `reltol`. One behavior to watch out for is that if your
 model is a differential-algebraic equation and your DAE is of high index (say
 index>1), this can impact the numerical solution. In this case, you may want to
-use the [ModelingToolkit.jl index reduction tools](https://mtk.sciml.ai/dev/mtkitize_tutorials/modelingtoolkitize_index_reduction/)
+use the [ModelingToolkit.jl index reduction tools](https://docs.sciml.ai/ModelingToolkit/stable/examples/modelingtoolkitize_index_reduction/)
 to improve the numerical stability of a solve. In addition, if it's a highly
 stiff ODE/DAE that is large, and you're using a matrix-free solver (such as GMRES),
 make sure the tolerance of the GMRES is well-tuned and an appropriate preconditioner
@@ -174,7 +174,7 @@ the ODE solver is still doing its job. If this is a major issue for your applica
 you may want to write your model to be robust to this behavior, such as changing
 `sqrt(u[i])` to `sqrt(max(0,u[i]))`. You should also consider transforming your
 values, like solving for `u^2` or `exp(u)` instead of `u`, which mathematically
-can only be positive. Look into using a tool like [ModelingToolkit.jl](https://mtk.sciml.ai/dev/)
+can only be positive. Look into using a tool like [ModelingToolkit.jl](https://docs.sciml.ai/ModelingToolkit/stable/)
 for automatically transforming your equations.
 
 ### I'm trying to solve DAEs but my solver is unstable and/or slow, what's wrong with IDA and DFBDF?
@@ -186,7 +186,7 @@ SciMLBenchmarks. Thus it is recommended that in almost all or most situations, o
 mass matrix form of the DAE solver.
 
 However, it is generally recommended that if you are solving a DAE that you use
-[ModelingToolkit.jl](https://mtk.sciml.ai/dev/) because it has many utilities for pre-processing
+[ModelingToolkit.jl](https://docs.sciml.ai/ModelingToolkit/stable/) because it has many utilities for pre-processing
 DAEs to make them more numerically stable. For example, if your algebraic conditions are not
 uniquely matching to algebraic variables (i.e. you have at least one unique algebraic variable
 per algebraic condition), then the system is what is known as high index and thus the numerical
@@ -273,7 +273,7 @@ causing a divergence of the solution is the most common reason for reported
 slow codes.
 
 If you have no bugs, great! The standard tricks for optimizing Julia code then
-apply. Take a look at the [Optimizing DiffEq Code tutorial](https://tutorials.sciml.ai/html/introduction/03-optimizing_diffeq_code.html)
+apply. Take a look at the [Optimizing DiffEq Code tutorial](https://docs.sciml.ai/DiffEqDocs/stable/tutorials/faster_ode_example/)
 for some tips and pointers.
 
 What you want to do first is make sure your function does not allocate.
@@ -370,6 +370,7 @@ function f(du, u, p, t)
         du[1] = -2u[1]
     end
     du[2] = -u[2]
+    return
 end
 ```
 
@@ -419,7 +420,7 @@ sol = solve(prob, alg)
 use
 
 ```julia
-sol = solve(prob, alg, abstol = 1e-10, reltol = 1e-10)
+sol = solve(prob, alg, abstol = 1.0e-10, reltol = 1.0e-10)
 ```
 
 Of course, there's always a tradeoff between accuracy and efficiency, so play
@@ -476,11 +477,13 @@ import DifferentialEquations as DE
 function func(du, u, p, t)
     du[1] = p[1] * u[1] - p[2] * u[1] * u[2]
     du[2] = -3 * u[2] + u[1] * u[2]
+    return
 end
 function f(p)
     prob = DE.ODEProblem(func, eltype(p).([1.0, 1.0]), (0.0, 10.0), p)
     # Lower tolerances to show the methods converge to the same value
-    DE.solve(prob, DE.Tsit5(), save_everystep = false, abstol = 1e-12, reltol = 1e-12)[end]
+    sol = DE.solve(prob, DE.Tsit5(), save_everystep = false, abstol = 1.0e-12, reltol = 1.0e-12)
+    return sol.u[end]
 end
 ```
 
@@ -512,7 +515,7 @@ import LinearAlgebra, OrdinaryDiffEq as ODE, DifferentialEquations
 function foo(du, u, (A, tmp), t)
     mul!(tmp, A, u)
     @. du = u + tmp
-    nothing
+    return
 end
 prob = DE.ODEProblem(foo, ones(5, 5), (0.0, 1.0), (ones(5, 5), zeros(5, 5)))
 DE.solve(prob, ODE.Rosenbrock23())
@@ -522,35 +525,97 @@ Here we use a cached temporary array to avoid the allocations of matrix
 multiplication. When autodifferentiation occurs, the element type of `u` is
 `Dual` numbers, so `A*u` produces `Dual` numbers, so the error arises when it
 tries to write into `tmp`. There are two ways to avoid this. The first way,
-the easy way, is to just turn off autodifferentiation with the `autodiff=false`
-option in the solver. Every solver which uses autodifferentiation has this option.
-Thus, we'd solve this with:
+the easy way, is to swap the AD backend for a numerical one via the
+`autodiff` keyword on the solver, using the `ADTypes` interface
+(`AutoFiniteDiff()`). Every solver which uses autodifferentiation accepts
+this. Thus, we'd solve this with:
 
 ```julia
-import DifferentialEquations as DE, OrdinaryDiffEq as ODE
+import DifferentialEquations as DE, OrdinaryDiffEq as ODE, ADTypes
 prob = DE.ODEProblem(f, ones(5, 5), (0.0, 1.0))
-sol = DE.solve(prob, ODE.Rosenbrock23(autodiff = false))
+sol = DE.solve(prob, ODE.Rosenbrock23(autodiff = ADTypes.AutoFiniteDiff()))
 ```
 
-and it will use a numerical differentiation fallback (DiffEqDiffTools.jl) to
-calculate Jacobians.
+and it will use a numerical differentiation fallback (FiniteDiff.jl) to
+calculate Jacobians. (Prior to OrdinaryDiffEq v7 the shortcut
+`autodiff = false` did the same thing; v7 requires an `ADTypes` object.)
 
 We could use `get_tmp` and `dualcache` functions from
 [PreallocationTools.jl](https://github.com/SciML/PreallocationTools.jl)
 to solve this issue, e.g.,
 
 ```julia
-import LinearAlgebra, OrdinaryDiffEq as ODE, PreallocationTools, DifferentialEquations
+import OrdinaryDiffEq as ODE, PreallocationTools, DifferentialEquations
 function foo(du, u, (A, tmp), t)
     tmp = PreallocationTools.get_tmp(tmp, first(u) * t)
     mul!(tmp, A, u)
     @. du = u + tmp
-    nothing
+    return
 end
-prob = DE.ODEProblem(foo, ones(5, 5), (0.0, 1.0),
-    (ones(5, 5), PreallocationTools.dualcache(zeros(5, 5))))
+prob = DE.ODEProblem(
+    foo, ones(5, 5), (0.0, 1.0),
+    (ones(5, 5), PreallocationTools.dualcache(zeros(5, 5)))
+)
 DE.solve(prob, ODE.TRBDF2())
 ```
+
+#### My RHS is implemented in C/Fortran via `ccall` and stiff solvers give wrong Jacobians
+
+Stiff solvers (Rosenbrock, SDIRK, Radau, BDF, …) default to building Jacobians with
+[ForwardDiff.jl](https://juliadiff.org/ForwardDiff.jl/stable/). That packages the
+state in `ForwardDiff.Dual` numbers and re-evaluates the RHS. Julia code that is
+generic in the element type (or uses `PreallocationTools.dualcache`) differentiates
+correctly. **Foreign code called through `ccall` does not.**
+
+A `Vector{Dual}` is still a bitstype array, so a signature such as
+
+```julia
+f!(du, u, p, t) = ccall(
+    (:rhs, "lib.so"), Cvoid, (Ptr{Cdouble}, Ptr{Cdouble}, Cdouble),
+    du, u, t
+)
+```
+
+**silently reinterprets Dual memory as `Cdouble`**. There is no conversion error
+at the `ccall` boundary — Julia cannot detect that the C function is reading the
+wrong layout — so the Jacobian is garbage and the solve may fail or (worse)
+return a plausible but incorrect trajectory. This is the failure mode behind
+[DifferentialEquations.jl#888](https://github.com/SciML/DifferentialEquations.jl/issues/888).
+
+What to do:
+
+1. **Prefer finite differences for foreign RHS.** Pass an `ADTypes` finite-diff
+   backend to any autodiff-using algorithm:
+
+   ```julia
+   import ADTypes
+   solve(prob, RadauIIA5(autodiff = ADTypes.AutoFiniteDiff()))
+   # or Rosenbrock23(autodiff = ADTypes.AutoFiniteDiff()), etc.
+   ```
+
+2. **Or supply an analytical Jacobian** via `ODEFunction(..., jac = ...)` (also
+   implemented in C if desired) so the solver never needs to autodiff the RHS.
+
+3. **Or wrap the RHS so Dual never reaches `ccall`.** Reject non-`AbstractFloat`
+   eltypes before calling C:
+
+   ```julia
+   function f!(du, u, p, t)
+       eltype(u) <: AbstractFloat ||
+           error("C RHS cannot accept eltype $(eltype(u)); use autodiff=AutoFiniteDiff() or provide jac")
+       ccall((:rhs, "lib.so"), Cvoid, (Ptr{Cdouble}, Ptr{Cdouble}, Cdouble), du, u, t)
+       return
+   end
+   ```
+
+   With that guard, ForwardDiff-style autodiff fails loudly instead of
+   reinterpreting memory. You can also use
+   `ODEProblem{iip, FunctionWrapperSpecialize}(...)` so Dual calls must match a
+   compiled wrapper signature and miss with `NoFunctionWrapperFoundError`.
+
+4. Do **not** expect Julia to “auto-detect” that a `ccall` is not differentiable.
+   Detection is not possible at the C ABI; the options above are the supported
+   workarounds.
 
 ## Sparse Jacobians
 
@@ -572,8 +637,11 @@ though, an `Error: SingularException` is also possible if the linear solver fail
 
 ```julia
 import DifferentialEquations as DE, OrdinaryDiffEq as ODE, LinearSolve
-DE.solve(prob, ODE.Rodas4(linsolve = LinearSolve.KLUFactorization(;
-    reuse_symbolic = false)))
+DE.solve(
+    prob, ODE.Rodas4(
+        linsolve = LinearSolve.KLUFactorization(; reuse_symbolic = false)
+    )
+)
 ```
 
 For more details about possible linear solvers, consult the [LinearSolve.jl documentation](https://docs.sciml.ai/LinearSolve/stable/)
