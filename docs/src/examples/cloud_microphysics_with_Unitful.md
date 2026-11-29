@@ -33,11 +33,11 @@ Initial conditions for the simulation include physical constants:
 
 ```@example rogers
 import DifferentialEquations as DE
+import SciMLBase
 using Plots
 using LaTeXStrings
 using Unitful
 using Test
-
 
 consts_u = (
     R_prime = 287.053 * Unitful.u"J/(kg*K)",
@@ -48,14 +48,14 @@ consts_u = (
     ρ_l = 1000.0 * Unitful.u"kg/(m^3)",
     cp = 1005 * Unitful.u"J/(kg*K)",
     L = 2.5e6 * Unitful.u"J/kg",
-    convection_constant = uconvert(Unitful.u"W/(m*K)", 2.42e3 *Unitful.u"erg/(cm*s*K)"),
+    convection_constant = uconvert(Unitful.u"W/(m*K)", 2.42e3 * Unitful.u"erg/(cm*s*K)"),
     # Equation A.1 and A.2 on page 204
     temp_273K = 273.0*Unitful.u"K",
     temp_393K = 393.0*Unitful.u"K",
     temp_120K = 120.0*Unitful.u"K",
     # Equation A.3 on page 204
     temp_eq_vapor = 5.44e3 * Unitful.u"K",
-    eq_vapor_pressure = 2.75e12 * Unitful.u"mbar")
+    eq_vapor_pressure = uconvert(Unitful.u"Pa", 2.75e12 * Unitful.u"dyn/cm^2"))
 
 ```
 
@@ -66,7 +66,7 @@ and following parameters:
   - Initial droplet radius: ``r_\text{0}``
   - Initial temperature: ``T_\text{0}``
   - Initial pressure: ``p_\text{0}``
-  - Initial saturation ratio: ``S_\text{0}`` 
+  - Initial saturation ratio: ``S_\text{0}``
 
 They are defined by an initial state vector **u0** and a vector of parameters **params**.
 In the paper, these values are used as representative of a rapidly developing cumulonimbus clouds in the lower troposphere.
@@ -91,15 +91,15 @@ eqns[:ρ] = (consts, p, T) -> p / consts.R_prime / T
   - Evolution in time of droplet radius (diffusion of vapor in air, eq. 1 on page 193):
 
 ```@example rogers
-eqns[:r_time_rate] = (consts, eqns, S, T, p, r) -> eqns.σ(S, T, p) / r
+eqns[:r_time_rate] = (consts, eqns, S, T, p, r) -> eqns.σ(eqns, S, T, p) / r
 ```
 
 where σ is defined as (eq. 2 on page 193):
 
 ```@example rogers
 eqns[:σ] = (
-    consts, S, T, p) -> begin
-    Fk, Fd = eqns_n.calculate_fk_fd(eqns_n, T, p)
+    consts, eqns, S, T, p) -> begin
+    Fk, Fd = eqns.calculate_fk_fd(eqns, T, p)
     return (S - 1.0) / (Fk + Fd)
 end
 eqns[:calculate_fk_fd] = (consts,
@@ -179,8 +179,8 @@ end
 which is used to define the limiting supersaturation (s=S-1, see eq. 16):
 
 ```@example rogers
-eqns[:s_inf] = (consts, T, p, r, params) -> begin
-    G_p_T = eqns_n.G(eqns_n, T, p)
+eqns[:s_inf] = (consts, eqns, T, p, r, params) -> begin
+    G_p_T = eqns.G(eqns, T, p)
     return G_p_T * params.U / r / params.n_0
 end
 ```
@@ -190,7 +190,9 @@ As a first step in our calculation we will create a [NamedTuple](https://docs.ju
 ```@example rogers
 eqns = (; eqns...)
 ```
+
 ### Testing dimensional corectness with Unitful.jl
+
 We defined our constants using units from the article. To be sure our algorithm works well with units using Unitful.jl package. First, let's set first argument in our equations as constants with units.
 
 ```@example rogers
@@ -219,14 +221,6 @@ plt7 = Plots.contour(T_values, p_values, Z,
     xlabel = "T", ylabel = "p", yflip = true,
     title = "Function G(p,T) isolines")
 plot(plt7)
-```
-
-Further calculations need to be performed without units as DifferentialEquations.jl solver expects vector with the initial state of the system without units.
-We thus need to strip the constants from units and we can set it as the first argument in our equations (similarly as before).
-
-```@example rogers
-consts_n = map(Unitful.ustrip, consts_u)
-eqns_n = mapvalues(f -> ((args...) -> f(consts_n, args...)), eqns)
 ```
 
 Finally, it is possible to define a function that calculates the next step in time of state vector **u** using differential equations shown above.
@@ -268,18 +262,49 @@ params = let
 end
 ```
 
+We can now check the units of all four rates at saturation and in supersaturated air. The latter case exercises droplet growth.
+
+```@example rogers
+@testset "Unitful RHS" begin
+    for saturation in (1.0, 1.001)
+        state = copy(u0)
+        state[Int(S)] = saturation
+        rates = similar(state)
+        rhs!(rates, state, (p = params, f = eqns_u), 0.0u"s")
+        rate_units = (u"Pa/s", u"K/s", u"s^-1", u"m/s")
+        @test all(isfinite, ustrip.(rate_units, rates))
+        @test saturation == 1.0 ? iszero(rates[Int(r)]) : rates[Int(r)] > 0u"m/s"
+    end
+    @test eqns_u.s_inf(eqns_u, u0[Int(T)], u0[Int(p)], u0[Int(r)], params) > 0
+end
+```
+
 ### Numerical solution using ODEProblem
 
-Let's solve this system of equations using **ODEProblem** solver in a defined timespan.
-To guarantee no integration-time overhead from using Unitful.jl, we strip the parameters and initial condition of units (the solver in fact demands it). 
-We also pack parameters of the simulation and our equations into one NamedTuple.
+For this solve, we represent the state and parameters as numerical values in SI units and use seconds for time. We strip the units from the SI constants to build the corresponding equation tuple, then check that both models give the same saturation vapor pressure. The Buck correlation for liquid water gives about 1002 Pa at 7 °C. [Buck Research Instruments, Appendix 1](https://www.hygrometers.com/wp-content/uploads/UHQ-4P-users-manual-2009-12.pdf)
+
+```@example rogers
+consts_n = map(Unitful.ustrip, consts_u)
+eqns_n = mapvalues(f -> ((args...) -> f(consts_n, args...)), eqns)
+
+@testset "Saturation vapor pressure" begin
+    temperature = 280.15u"K"
+    pressure_pa = ustrip(u"Pa", eqns_u.es(temperature))
+    pressure_si = eqns_n.es(ustrip(u"K", temperature))
+    buck_pa = 611.21 * exp((18.678 - 7 / 234.5) * 7 / (257.14 + 7))
+    @test pressure_pa ≈ pressure_si
+    @test isapprox(pressure_pa, buck_pa; rtol = 0.02)
+end
+```
+
+We pack the simulation parameters and the equations into a `NamedTuple` for `ODEProblem`.
 
 ```@example rogers
 arguments = (
-        p = NamedTuple{keys(params)}(Unitful.ustrip.(values(params))),
-        f = eqns_n
-    )
-function simulate(;time_range=(0.0, 20.0), initial_saturation=1, parameters= params)
+    p = NamedTuple{keys(params)}(Unitful.ustrip.(values(params))),
+    f = eqns_n
+)
+function simulate(; time_range = (0.0, 20.0), initial_saturation = 1, parameters = params)
     initial_state = Unitful.ustrip.(u0)
     initial_state[Int(S)] = initial_saturation
     arguments = (
@@ -287,9 +312,18 @@ function simulate(;time_range=(0.0, 20.0), initial_saturation=1, parameters= par
         f = eqns_n
     )
 
-    return (DE.solve(DE.ODEProblem(rhs!, initial_state, time_range, arguments), saveat = 0.1), arguments.p)
+    return (
+        DE.solve(DE.ODEProblem(rhs!, initial_state, time_range, arguments), saveat = 0.1),
+        arguments.p)
 end
-solution,params = simulate()
+solution, params = simulate()
+@testset "20-second parcel solve" begin # hide
+    @test SciMLBase.successful_retcode(solution) # hide
+    @test solution.t[end] == 20.0 # hide
+    # Terminal temperature and radius from an independent integration in altitude. # hide
+    @test isapprox(solution[Int(T), end], 279.036; atol = 0.01) # hide
+    @test isapprox(solution[Int(r), end] * 1e6, 9.697; atol = 0.01) # hide
+end # hide
 ```
 
 ### Figure 1 — Droplet Growth and Supersaturation
@@ -424,8 +458,9 @@ for n in [50.0, 100.0, 500.0, 200.0]
 
         (U = U, rho_0 = rho_0, n_0 = n_0)
     end
-    solution4,params = simulate(time_range=(0, 6), parameters=params)
-    s_infty = eqns_n.s_inf.(solution4[Int(T), :], solution4[Int(p), :], solution4[Int(r), :], Ref(params))
+    solution4, params = simulate(time_range = (0, 6), parameters = params)
+    s_infty = eqns_n.s_inf.(Ref(eqns_n), solution4[Int(T), :], solution4[Int(p), :],
+        solution4[Int(r), :], Ref(params))
     s=solution4[Int(S), :] .- 1
     line = (s_infty .- s) ./ (s_infty .- s[1])
     safe_line = max.(line, 0)
@@ -452,6 +487,3 @@ plot(plt)
 > R.R. Rogers (1975), *An Elementary Parcel Model with Explicit Condensation and Supersaturation*,
 > Atmosphere, Vol. 13, No. 4, pp. 192–204.
 > DOI: [10.1080/00046973.1975.9648397](https://doi.org/10.1080/00046973.1975.9648397)
-
-
-
