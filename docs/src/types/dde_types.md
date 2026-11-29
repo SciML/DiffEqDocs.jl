@@ -10,19 +10,25 @@ SciMLBase.DDEFunction
 `DDEProblem` solutions return an `ODESolution`. For more information, see the
 [ODE problem definition page](@ref ode_prob) for the `ODESolution` docstring.
 
+## Alias Specifier
+
+```@docs
+SciMLBase.DDEAliasSpecifier
+```
+
 ## Example Problems
 
-Example problems can be found in [DiffEqProblemLibrary.jl](https://github.com/SciML/DiffEqProblemLibrary.jl/tree/master/src/dde).
+Example problems can be found in [DiffEqProblemLibrary.jl](https://github.com/SciML/DiffEqProblemLibrary.jl/blob/master/lib/DDEProblemLibrary/src/DDEProblemLibrary.jl).
 
-To use a sample problem, such as `prob_ode_linear`, you can do something like:
+To use a sample problem, such as `prob_dde_constant_1delay_ip`, you can do something like:
 
 ```julia
 #] add DiffEqProblemLibrary
-using DiffEqProblemLibrary.ODEProblemLibrary
+import DiffEqProblemLibrary.DDEProblemLibrary
+import DelayDiffEq as DDE, DifferentialEquations as DE
 # load problems
-ODEProblemLibrary.importodeproblems()
-prob = ODEProblemLibrary.prob_ode_linear
-sol = solve(prob)
+prob = DDEProblemLibrary.prob_dde_constant_1delay_ip
+sol = solve(prob, DDE.MethodOfSteps(DE.Tsit5()))
 ```
 
 ### DDEs with 1 constant delay
@@ -55,24 +61,22 @@ prob_dde_constant_2delays_long_scalar
 
 Some details:
 
-```
-# DDEs with time dependent delays
-prob_dde_DDETST_A1, prob_dde_DDETST_A2,
-# DDEs with vanishing time dependent delays
-prob_dde_DDETST_B1, prob_dde_DDETST_B2,
-# DDEs with state dependent delays
-prob_dde_DDETST_C1, prob_dde_DDETST_C2, prob_dde_DDETST_C3, prob_dde_DDETST_C4,
-# DDEs with vanishing state dependent delays
-prob_dde_DDETST_D1, prob_dde_DDETST_D2,
-# neutral DDEs with time dependent delays
-prob_dde_DDETST_E1, prob_dde_DDETST_E2,
-# neutral DDEs with vanishing time dependent delays
-prob_dde_DDETST_F1, prob_dde_DDETST_F2, prob_dde_DDETST_F3, prob_dde_DDETST_F4, prob_dde_DDETST_F5,
-# neutral DDEs with state dependent delays
-prob_dde_DDETST_G1, prob_dde_DDETST_G2,
-# neutral DDEs with vanishing state dependent delays
-prob_dde_DDETST_H1, prob_dde_DDETST_H2, prob_dde_DDETST_H3, prob_dde_DDETST_H4
-```
+- DDEs with time dependent delays
+  `prob_dde_DDETST_A1`, `prob_dde_DDETST_A2`
+- DDEs with vanishing time dependent delays
+  `prob_dde_DDETST_B1`, `prob_dde_DDETST_B2`
+- DDEs with state dependent delays
+  `prob_dde_DDETST_C1`, `prob_dde_DDETST_C2`, `prob_dde_DDETST_C3`, `prob_dde_DDETST_C4`
+- DDEs with vanishing state dependent delays
+  `prob_dde_DDETST_D1`, `prob_dde_DDETST_D2`
+- neutral DDEs with time dependent delays
+  `prob_dde_DDETST_E1`, `prob_dde_DDETST_E2`
+- neutral DDEs with vanishing time dependent delays
+  `prob_dde_DDETST_F1`, `prob_dde_DDETST_F2`, `prob_dde_DDETST_F3`, `prob_dde_DDETST_F4`, `prob_dde_DDETST_F5`
+- neutral DDEs with state dependent delays
+  `prob_dde_DDETST_G1`, `prob_dde_DDETST_G2`
+- neutral DDEs with vanishing state dependent delays
+  `prob_dde_DDETST_H1`, `prob_dde_DDETST_H2`, `prob_dde_DDETST_H3`, `prob_dde_DDETST_H4`
 
 ```@docs
 prob_dde_DDETST_A1

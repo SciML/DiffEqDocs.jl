@@ -1,4 +1,33 @@
-# DifferentialEquations.jl: Scientific Machine Learning (SciML) Enabled Simulation and Estimation
+!!! warning "DifferentialEquations.jl v8 released — breaking changes"
+    DifferentialEquations.jl v8 ships the coordinated breaking-change wave
+    of the underlying ecosystem: **OrdinaryDiffEq v7**, **SciMLBase v3**,
+    **DiffEqBase v7**, **RecursiveArrayTools v4**, **DelayDiffEq v6**,
+    **StochasticDiffEq v7**, and major bumps across every `OrdinaryDiffEqXXX`
+    / `StochasticDiffEqXXX` sublib. Highlights:
+
+      - **`using DifferentialEquations` now only loads `OrdinaryDiffEq`.**
+        SDE / DDE / BVP / Jump / SteadyState / Sundials / LinearSolve /
+        NonlinearSolve / Optimization are no longer re-exported — add the
+        topic-specific package explicitly (`using StochasticDiffEq`,
+        `using DelayDiffEq`, etc.). See the
+        [scope-reduction migration table](@ref diffeq_v8_scope_reduction).
+      - typed `verbose` / `autodiff` / `alias` / `lazy` (no more `Bool`)
+      - `AutoSpecialize` is the new `ODEFunction` default
+      - step-size controllers are objects (`PIController`, `PIDController`, …)
+        instead of loose `gamma` / `beta1` / `beta2` / `qmin` / `qmax` kwargs
+      - RAT v4 element-first array semantics (`sol[i]` → `sol.u[i]`)
+      - removed re-exports (`sol.destats` → `sol.stats`,
+        `DEAlgorithm` → `AbstractDEAlgorithm`, `has_destats` → `has_stats`,
+        `u_modified!` → `derivative_discontinuity!`)
+      - `ADTypes` replaces `chunk_size` / `diff_type` / `standardtag` /
+        `autodiff::Bool`
+      - ensemble `prob_func(prob, i, repeat)` → `prob_func(prob, ctx)` with
+        `ctx.sim_id`
+
+    See the [DifferentialEquations.jl v8 / OrdinaryDiffEq v7 migration guide](migration/ordinarydiffeq_v7.md)
+    for the full table and recommended upgrade path.
+
+# DifferentialEquations.jl: Efficient Differential Equation Solving in Julia
 
 This is a suite for numerically solving differential equations written in Julia
 and available for use in Julia, Python, and R. The
@@ -6,25 +35,25 @@ purpose of this package is to supply efficient Julia implementations of solvers
 for various differential equations. Equations within the realm of this package
 include:
 
-- Discrete equations (function maps, discrete stochastic (Gillespie/Markov)
-  simulations)
-- Ordinary differential equations (ODEs)
-- Split and Partitioned ODEs (Symplectic integrators, IMEX Methods)
-- Stochastic ordinary differential equations (SODEs or SDEs)
-- Stochastic differential-algebraic equations (SDAEs)
-- Random differential equations (RODEs or RDEs)
-- Differential algebraic equations (DAEs)
-- Delay differential equations (DDEs)
-- Neutral, retarded, and algebraic delay differential equations (NDDEs, RDDEs, and DDAEs)
-- Stochastic delay differential equations (SDDEs)
-- Experimental support for stochastic neutral, retarded, and algebraic delay differential equations (SNDDEs, SRDDEs, and SDDAEs)
-- Mixed discrete and continuous equations (Hybrid Equations, Jump Diffusions)
-- (Stochastic) partial differential equations ((S)PDEs) (with both finite
-  difference and finite element methods)
+  - Discrete equations (function maps, discrete stochastic (Gillespie/Markov)
+    simulations)
+  - Ordinary differential equations (ODEs)
+  - Split and Partitioned ODEs (Symplectic integrators, IMEX Methods)
+  - Stochastic ordinary differential equations (SODEs or SDEs)
+  - Stochastic differential-algebraic equations (SDAEs)
+  - Random differential equations (RODEs or RDEs)
+  - Differential algebraic equations (DAEs)
+  - Delay differential equations (DDEs)
+  - Neutral, retarded, and algebraic delay differential equations (NDDEs, RDDEs, and DDAEs)
+  - Stochastic delay differential equations (SDDEs)
+  - Experimental support for stochastic neutral, retarded, and algebraic delay differential equations (SNDDEs, SRDDEs, and SDDAEs)
+  - Mixed discrete and continuous equations (Hybrid Equations, Jump Diffusions)
+  - (Stochastic) partial differential equations ((S)PDEs) (with both finite
+    difference and finite element methods)
 
 The well-optimized DifferentialEquations solvers benchmark as some of the fastest
 implementations, using classic algorithms and ones from recent research which
-routinely outperform the "standard" C/Fortran methods, and include algorithms
+routinely outperform the “standard” C/Fortran methods, and include algorithms
 optimized for high-precision and HPC applications. At the same time, it wraps
 the classic C/Fortran methods, making it easy to switch over to them whenever
 necessary. Solving differential equations with different methods from
@@ -33,56 +62,61 @@ allowing for easy benchmarking to ensure you are using the fastest method possib
 
 DifferentialEquations.jl integrates with the Julia package sphere with:
 
-- GPU acceleration through CUDA.jl and DiffEqGPU.jl
-- Automated sparsity detection with [SparsityDetection.jl](https://github.com/SciML/SparsityDetection.jl)
-- Automatic Jacobian coloring with [SparseDiffTools.jl](https://github.com/SciML/SparseDiffTools.jl), allowing for fast solutions
-  to problems with sparse or structured (Tridiagonal, Banded, BlockBanded, etc.) Jacobians
-- Allowing the specification of linear solvers for maximal efficiency
-- Progress meter integration with the Juno IDE for estimated time to solution
-- Automatic plotting of time series and phase plots
-- Built-in interpolations
-- Wraps for common C/Fortran methods like Sundials and Hairer's radau
-- Arbitrary precision with BigFloats and Arbfloats
-- Arbitrary array types, allowing the definition of differential equations on
-  matrices and distributed arrays
-- Unit checked arithmetic with Unitful
+  - GPU acceleration through [CUDA.jl](https://cuda.juliagpu.org/stable/) and [DiffEqGPU.jl](https://docs.sciml.ai/DiffEqGPU/dev/)
+  - Automated sparsity detection with [Symbolics.jl](https://github.com/JuliaSymbolics/Symbolics.jl)
+  - Automatic Jacobian coloring with [SparseDiffTools.jl](https://docs.sciml.ai/SparseDiffTools/dev/), allowing for fast solutions
+    to problems with sparse or structured (Tridiagonal, Banded, BlockBanded, etc.) Jacobians
+  - Allowing the specification of linear solvers for maximal efficiency with [LinearSolve.jl](https://docs.sciml.ai/LinearSolve/stable/)
+  - Progress meter integration with the Visual Studio Code IDE for estimated time to solution
+  - Automatic plotting of time series and phase plots
+  - Built-in interpolations
+  - Wraps for common C/Fortran methods like Sundials and Hairer's radau
+  - Arbitrary precision with BigFloats and [ArbNumerics.jl](https://github.com/JeffreySarnoff/ArbNumerics.jl)
+  - Arbitrary array types, allowing the definition of differential equations on
+    matrices and distributed arrays
+  - Unit checked arithmetic with Unitful
 
 Additionally, DifferentialEquations.jl comes with built-in analysis features, including:
 
-- [Forward and Adjoint Sensitivity Analysis (Automatic Differentiation)](@ref sensitivity) for fast gradient computations
-- [Parameter Estimation and Bayesian Analysis](@ref parameter_estimation)
-- Neural differential equations with [DiffEqFlux.jl](https://github.com/SciML/DiffEqFlux.jl)
-  for efficient scientific machine learning (scientific ML) and scientific AI.
-- Automatic distributed, multithreaded, and GPU [Parallel Ensemble Simulations](@ref ensemble)
-- [Global Sensitivity Analysis](@ref gsa)
-- [Uncertainty Quantification](@ref uncertainty_quantification)
+  - [Forward and Adjoint Sensitivity Analysis (Automatic Differentiation)](https://docs.sciml.ai/SciMLSensitivity/stable/) for fast gradient computations
+  - [Parameter Estimation and Bayesian Analysis](https://docs.sciml.ai/Overview/stable/highlevels/inverse_problems/)
+  - Neural differential equations with [DiffEqFlux.jl](https://docs.sciml.ai/DiffEqFlux/stable/)
+    for efficient scientific machine learning (scientific ML) and scientific AI.
+  - Automatic distributed, multithreaded, and GPU [Parallel Ensemble Simulations](@ref ensemble)
+  - [Global Sensitivity Analysis](https://docs.sciml.ai/GlobalSensitivity/stable/)
+  - [Uncertainty Quantification](https://docs.sciml.ai/Overview/stable/highlevels/uncertainty_quantification/)
 
 ## Contributing
+
 - If you're interested in contributing, please see the
-  [Developer Documentation.](https://devdocs.sciml.ai/dev/)
+  [Developer Documentation.](https://docs.sciml.ai/DiffEqDevDocs/stable/)
+
 - Please refer to the
   [SciML ColPrac: Contributor's Guide on Collaborative Practices for Community Packages](https://github.com/SciML/ColPrac/blob/master/README.md)
   for guidance on PRs, issues, and other matters relating to contributing to SciML.
 - See the [SciML Style Guide](https://github.com/SciML/SciMLStyle) for common coding practices and other style decisions.
 - There are a few community forums:
-    - The #diffeq-bridged and #sciml-bridged channels in the
-      [Julia Slack](https://julialang.org/slack/)
-    - The #diffeq-bridged and #sciml-bridged channels in the
-      [Julia Zulip](https://julialang.zulipchat.com/#narrow/stream/279055-sciml-bridged)
-    - On the [Julia Discourse forums](https://discourse.julialang.org)
-    - See also [SciML Community page](https://sciml.ai/community/)
+
+  + The #diffeq-bridged and #sciml-bridged channels in the
+    [Julia Slack](https://julialang.org/slack/)
+  + The #diffeq-bridged and #sciml-bridged channels in the
+    [Julia Zulip](https://julialang.zulipchat.com/#narrow/stream/279055-sciml-bridged)
+  + On the [Julia Discourse forums](https://discourse.julialang.org)
+  + See also [SciML Community page](https://sciml.ai/community/)
 
 ## Supporting and Citing
 
 The software in this ecosystem was developed as part of academic research.
-If you would like to help support it, please star the repository as such
+If you would like to help support it, please star the repository, as such
 metrics may help us secure funding in the future. If you use SciML
 software as part of your research, teaching, or other activities, we would
-be grateful if you could cite our work.
+be grateful if you could cite our work as necessary for any use of DifferentialEquations.jl
+or the packages that are maintained as part of its suite (OrdinaryDiffEq.jl, Sundials.jl,
+DiffEqDevTools.jl, etc.).
 
 ```bibtex
 @article{rackauckas2017differentialequations,
-  title={Differentialequations.jl--a performant and feature-rich ecosystem for solving differential equations in julia},
+  title={Differential{E}quations.jl--a performant and feature-rich ecosystem for solving differential equations in {J}ulia},
   author={Rackauckas, Christopher and Nie, Qing},
   journal={Journal of Open Research Software},
   volume={5},
@@ -92,31 +126,30 @@ be grateful if you could cite our work.
 }
 ```
 
-is necessary for any use of DifferentialEquations.jl or the packages that are
-maintained as part of its suite (OrdinaryDiffEq.jl, Sundials.jl, DiffEqDevTools.jl, etc.).
-Additionally, many of the solvers utilize novel algorithms, and if these algorithms 
-are used we asked that you cite the methods. [Please see our citation page for guidelines](http://sciml.ai/citing.html).
+Additionally, many of the solvers utilize novel algorithms, and if these algorithms
+are used, we ask that you cite the methods. [Please see our citation page for guidelines](https://sciml.ai/citing.html).
 
 ## Getting Started: Installation And First Steps
 
 ### Installing from Julia
 
 To install the package, use the following command inside the Julia REPL:
+
 ```julia
-using Pkg
+import Pkg
 Pkg.add("DifferentialEquations")
 ```
 
 To load the package, use the command:
 
 ```julia
-using DifferentialEquations
+import DifferentialEquations as DE
 ```
 
 This will add solvers and dependencies
 for all kinds of Differential Equations (e.g. ODEs or SDEs etc., see the Supported
 Equations section below). If you are interested in only one type of equation
-solvers of `DifferentialEquations.jl` or simply want a more lightweight
+solver of `DifferentialEquations.jl` or simply want a more lightweight
 version, see the
 [Reduced Compile Time and Low Dependency Usage](@ref low_dep)
 page.
@@ -124,14 +157,14 @@ page.
 To understand the package in more detail, check out the following tutorials in
 this manual. **It is highly recommended that new users start with the
 [ODE tutorial](@ref ode_example)**. Example IJulia notebooks
-[can also be found in DiffEqTutorials.jl](https://github.com/SciML/DiffEqTutorials.jl).
-If you find any example where there seems to be an error, please open an issue.
+[can also be found in SciMLTutorials.jl](https://github.com/SciML/SciMLTutorials.jl).
+If you find any example where there appears to be an error, please open an issue.
 
-For the most up to date information on using the package, please join [the Gitter channel](https://gitter.im/JuliaDiffEq/Lobby).
+For the most up-to-date information on using the package, please join [the Julia Zulip channel](https://julialang.zulipchat.com/#narrow/stream/279055-sciml-bridged).
 
 Using the bleeding edge for the latest features and development is only recommended
 for power users. Information on how to get to the bleeding edge is found in the
-[developer documentation](https://juliadiffeq.github.io/DiffEqDevDocs.jl/dev/index.html#Bleeding-Edge-1).
+[developer documentation](https://docs.sciml.ai/DiffEqDevDocs/stable/contributing/ecosystem_overview/).
 
 ### Installing from Python
 
@@ -154,7 +187,7 @@ interpreter then run:
 >>> diffeqpy.install()
 ```
 
-and you're good! In addition, to improve the performance of your code it is
+and you're good! In addition, to improve the performance of your code, it is
 recommended that you use Numba to JIT compile your derivative functions. To
 install Numba, use:
 
@@ -174,7 +207,7 @@ for more information.
 
 Use of DifferentialEquations.jl from the R programming language is available through the
 [diffeqr](https://github.com/SciML/diffeqr) module.
-[diffeqr is registered into CRAN](https://CRAN.R-project.org/package=diffeqr).
+[diffeqr is registered into CRAN](https://cran.r-project.org/web/packages/diffeqr/index.html).
 Thus to add the package, use:
 
 ```R
@@ -191,33 +224,18 @@ You will need a working installation of Julia in your path. To install Julia, do
 from [the JuliaLang site](https://julialang.org/downloads/) and add it to your path. The download and
 installation of DifferentialEquations.jl will happen on the first invocation of `diffeqr::diffeq_setup()`.
 
-Currently, use from R supported a subset of DifferentialEquations.jl which is documented
+Currently, use from R supports a subset of DifferentialEquations.jl which is documented
 [through CRAN](https://cran.r-project.org/web/packages/diffeqr/index.html).
-
-### IJulia Notebook Tutorials
-
-You can access extra tutorials supplied in the
-[DiffEqTutorials.jl repository](https://github.com/SciML/DiffEqTutorials.jl)
-via the commands:
-
-```julia
-using Pkg
-pkg"add https://github.com/SciML/SciMLTutorials.jl"
-using SciMLTutorials
-SciMLTutorials.open_notebooks()
-```
-
-Or you can view the webpages for the rendered tutorials at the links found in the repository.
 
 ### Video Tutorial
 
-[![Video Tutorial](https://user-images.githubusercontent.com/1814174/36342812-bdfd0606-13b8-11e8-9eff-ff219de909e5.PNG)](https://youtu.be/KPEqYtEd-zY)
+[![Video Tutorial](https://user-images.githubusercontent.com/1814174/36342812-bdfd0606-13b8-11e8-9eff-ff219de909e5.PNG)](https://www.youtube.com/watch?v=KPEqYtEd-zY)
 
 ### Tutorials
 
 The following tutorials will introduce you to the functionality of
 DifferentialEquations.jl. More examples can be found by
-[checking out the IJulia notebooks in the examples folder](https://github.com/SciML/DiffEqTutorials.jl).
+[checking out the IJulia notebooks in the examples folder](https://github.com/SciML/SciMLTutorials.jl).
 
 ```@contents
 Pages = [
@@ -235,26 +253,26 @@ Depth = 2
 
 ### Removing and Reducing Compile Times
 
-In some situations one may wish to decrease the compile time associated with DifferentialEquations.jl
-usage. If that's the case, there's two strategies to employ. One strategy is to use the
-[low dependency usage](https://diffeq.sciml.ai/stable/features/low_dep/). DifferentialEquations.jl
+In some situations, one may wish to decrease the compile time associated with DifferentialEquations.jl
+usage. If that's the case, there are two strategies to employ. One strategy is to use the
+[low dependency usage](https://docs.sciml.ai/DiffEqDocs/stable/features/low_dep/). DifferentialEquations.jl
 is a metapackage composed of many smaller packages, and thus one could directly use a single component,
 such as `OrdinaryDiffEq.jl` for the pure Julia ODE solvers, and decrease the compile times by ignoring
-the rest (note: the interface is exactly the same, except using a solver other than those in OrdinaryDiffEq.jl
-will error). We recommend that downstream packages only rely on exactly the packages they need.
+the rest (note: the interface is exactly the same, except using a solver apart from those in OrdinaryDiffEq.jl
+will error). We recommend that downstream packages rely solely on the packages they need.
 
-The other strategy is to use [PackageCompiler.jl](https://julialang.github.io/PackageCompiler.jl/dev/) to create 
+The other strategy is to use [PackageCompiler.jl](https://julialang.github.io/PackageCompiler.jl/dev/) to create
 a system image that precompiles the whole package. To do this, one simply does:
 
 ```julia
-using PackageCompiler
-PackageCompiler.create_sysimage([:DifferentialEquations,:Plots];replace_default=true)
+import PackageCompiler
+PackageCompiler.create_sysimage([:DifferentialEquations, :Plots]; replace_default = true)
 ```
 
-Note that there are some drawbacks to adding a package in your system image, for example
+Note that there are some drawbacks to adding a package in your system image. For example,
 the package will never update until you manually rebuild the system image again. For more
-information on the consequences, 
-[see this portion of the PackageCompiler manual](https://julialang.github.io/PackageCompiler.jl/dev/sysimages/#Drawbacks-to-custom-sysimages-1)
+information on the consequences,
+[see this portion of the PackageCompiler manual](https://julialang.github.io/PackageCompiler.jl/stable/sysimages.html#Drawbacks-to-custom-sysimages).
 
 ### Basics
 
@@ -275,7 +293,6 @@ Pages = [
     ]
 Depth = 2
 ```
-
 
 ### Problem Types
 
@@ -343,45 +360,6 @@ Pages = [
 Depth = 2
 ```
 
-### Analysis Tools
-
-Because DifferentialEquations.jl has a common interface on the solutions, it is
-easy to add functionality to the entire DiffEq ecosystem by developing it
-to the solution interface. These pages describe the add-on analysis tools which
-are available.
-
-```@contents
-Pages = [
-    "analysis/parameterized_functions.md",
-    "analysis/parameter_estimation.md",
-    "analysis/bifurcation.md",
-    "analysis/sensitivity.md",
-    "analysis/global_sensitivity.md",
-    "analysis/uncertainty_quantification.md",
-    "analysis/neural_networks.md",
-    "analysis/dev_and_test.md"
-]
-Depth = 2
-```
-
-### Modeling Tools
-
-While DifferentialEquations.jl can be used to directly build any differential
-or difference equation (/ discrete stochastic) model, in many cases it can be
-helpful to have a tailored-built API for making certain types of common models
-easier. This is provided by the modeling functionality.
-
-```@contents
-Pages = [
-    "models/multiscale.md",
-    "models/physical.md",
-    "models/financial.md",
-    "models/chemical_reactions.md",
-    "models/external_modeling.md"
-]
-Depth = 2
-```
-
 ### Extra Details
 
 These are just assorted extra explanations for the curious.
@@ -389,7 +367,6 @@ These are just assorted extra explanations for the curious.
 ```@contents
 Pages = [
     "extras/timestepping.md"
-    "extras/sensitivity_math.md"
 ]
 Depth = 2
 ```
@@ -401,20 +378,78 @@ Depth = 2
 JuliaDiffEq and DifferentialEquations.jl has been a collaborative effort by many
 individuals. Significant contributions have been made by the following individuals:
 
-- Chris Rackauckas (@ChrisRackauckas) (lead developer)
-- Yingbo Ma (@YingboMa)
-- David Widmann (@devmotion)
-- Hendrik Ranocha (@ranocha)
-- Ethan Levien (@elevien)
-- Tom Short (@tshort)
-- @dextorious
-- Samuel Isaacson (@isaacsas)
+  - Chris Rackauckas (@ChrisRackauckas) (lead developer)
+  - Yingbo Ma (@YingboMa)
+  - David Widmann (@devmotion)
+  - Hendrik Ranocha (@ranocha)
+  - Ethan Levien (@elevien)
+  - Tom Short (@tshort)
+  - @dextorious
+  - Samuel Isaacson (@isaacsas)
 
 #### Google Summer of Code Alumni
 
-- Yingbo Ma (@YingboMa)
-- Shivin Srivastava (@shivin9)
-- Ayush Pandey (@Ayush-iitkgp)
-- Xingjian Guo (@MSeeker1340)
-- Shubham Maddhashiya (@sipah00)
-- Vaibhav Kumar Dixit (@Vaibhavdixit02)
+  - Yingbo Ma (@YingboMa)
+  - Shivin Srivastava (@shivin9)
+  - Ayush Pandey (@Ayush-iitkgp)
+  - Xingjian Guo (@MSeeker1340)
+  - Shubham Maddhashiya (@sipah00)
+  - Vaibhav Kumar Dixit (@Vaibhavdixit02)
+
+## Reproducibility
+
+```@raw html
+<details><summary>The documentation of this SciML package was built using these direct dependencies,</summary>
+```
+
+```@example
+import Pkg # hide
+Pkg.status() # hide
+```
+
+```@raw html
+</details>
+```
+
+```@raw html
+<details><summary>and using this machine and Julia version.</summary>
+```
+
+```@example
+import InteractiveUtils # hide
+InteractiveUtils.versioninfo() # hide
+```
+
+```@raw html
+</details>
+```
+
+```@raw html
+<details><summary>A more complete overview of all dependencies and their versions is also provided.</summary>
+```
+
+```@example
+import Pkg # hide
+Pkg.status(; mode = Pkg.PKGMODE_MANIFEST) # hide
+```
+
+```@raw html
+</details>
+```
+
+```@eval
+import TOML
+import Markdown
+version = TOML.parse(read("../../Project.toml", String))["version"]
+name = TOML.parse(read("../../Project.toml", String))["name"]
+link_manifest = "https://github.com/SciML/" * name * ".jl/tree/gh-pages/v" * version *
+                "/assets/Manifest.toml"
+link_project = "https://github.com/SciML/" * name * ".jl/tree/gh-pages/v" * version *
+               "/assets/Project.toml"
+Markdown.parse("""You can also download the
+[manifest]($link_manifest)
+file and the
+[project]($link_project)
+file.
+""")
+```

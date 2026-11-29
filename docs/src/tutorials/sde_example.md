@@ -1,106 +1,112 @@
 # Stochastic Differential Equations
 
-This tutorial will introduce you to the functionality for solving SDEs. Other
-introductions can be found by [checking out SciMLTutorials.jl](https://github.com/SciML/SciMLTutorials.jl).
-
 !!! note
-
+    
     This tutorial assumes you have read the [Ordinary Differential Equations tutorial](@ref ode_example).
 
 ## Example 1: Scalar SDEs
 
-In this example we will solve the equation
+In this example, we will solve the equation
 
 ```math
-du = f(u,p,t)dt + g(u,p,t)dW
+du = f(u,p,t)dt + g(u,p,t)dW,
 ```
 
-where ``f(u,p,t)=αu`` and ``g(u,p,t)=βu``. We know via Stochastic Calculus that the
+where ``f(u,p,t)=αu`` and ``g(u,p,t)=βu``. We know via Stochastic calculus that the
 solution to this equation is
 
 ```math
-u(t,Wₜ)=u₀\exp((α-\frac{β^2}{2})t+βWₜ)
+u(t,Wₜ) = u₀ \exp\left[\left(α - \frac{β^2}{2}\right) t + βWₜ\right].
 ```
 
-To solve this numerically, we define a problem type by giving it the equation
-and the initial condition:
+To solve this numerically, we define a stochastic problem type using `SDEProblem` by specifying `f(u, p, t)`, `g(u, p, t)`, and the initial condition:
 
-```julia
-using DifferentialEquations
-α=1
-β=1
-u₀=1/2
-f(u,p,t) = α*u
-g(u,p,t) = β*u
-dt = 1//2^(4)
-tspan = (0.0,1.0)
-prob = SDEProblem(f,g,u₀,(0.0,1.0))
+```@example sde
+import StochasticDiffEq as SDE
+α = 1
+β = 1
+u₀ = 1 / 2
+f(u, p, t) = α * u
+g(u, p, t) = β * u
+dt = 1 // 2^4
+tspan = (0.0, 1.0)
+prob = SDE.SDEProblem(f, g, u₀, tspan)
 ```
 
-The `solve` interface is then the same as with ODEs. Here we will use the classic
+The `solve` interface is then the same as ODEs. Here, we will use the classic
 Euler-Maruyama algorithm `EM` and plot the solution:
 
-```julia
-sol = solve(prob,EM(),dt=dt)
-using Plots; plotly() # Using the Plotly backend
-plot(sol)
+```@example sde
+sol = SDE.solve(prob, SDE.EM(); dt);
+nothing # hide
 ```
 
-![Basic Solution](../assets/basic_sde.png)
+```@example sde
+import Plots: plot, plot!
+plot(sol)
+```
 
 ### Using Higher Order Methods
 
 One unique feature of DifferentialEquations.jl is that higher-order methods for
-stochastic differential equations are included. For reference, let's also give
-the `SDEProblem` the analytical solution. We can do this by making a test problem.
-This can be a good way to judge how accurate the algorithms are, or is used to
-test convergence of the algorithms for methods developers. Thus we define the problem
-object with:
+stochastic differential equations are included. To illustrate it, let us compare the
+accuracy of the `SDE.EM()` method and a higher-order method `SDE.SRIW1()` with the analytical solution.
+This is a good way to judge the accuracy of a given algorithm, and is also useful
+to test convergence of new methods being developed. To setup our problem, we define
+`u_analytic(u₀, p, t, W)` and pass it to the `SDEFunction` as:
 
-```julia
-f_analytic(u₀,p,t,W) = u₀*exp((α-(β^2)/2)*t+β*W)
-ff = SDEFunction(f,g,analytic=f_analytic)
-prob = SDEProblem(ff,g,u₀,(0.0,1.0))
+```@example sde
+u_analytic(u₀, p, t, W) = u₀ * exp((α - β^2 / 2) * t + β * W)
+ff = SDE.SDEFunction(f, g, analytic = u_analytic)
+prob = SDE.SDEProblem(ff, u₀, (0.0, 1.0))
 ```
 
-and then we pass this information to the solver and plot:
+We can now compare the `SDE.EM()` solution with the analytic one:
 
-```julia
-#We can plot using the classic Euler-Maruyama algorithm as follows:
-sol = solve(prob,EM(),dt=dt)
-plot(sol,plot_analytic=true)
+```@example sde
+sol = SDE.solve(prob, SDE.EM(); dt);
+nothing # hide
 ```
 
-![SDE Solution](../assets/introSDEplot.png)
-
-We can choose a higher-order solver for a more accurate result:
-
-```julia
-sol = solve(prob,SRIW1(),dt=dt,adaptive=false)
-plot(sol,plot_analytic=true)
+```@example sde
+plot(sol, plot_analytic = true)
 ```
 
-![Better SDE Solution](../assets/introSDEplotSRI.png)
+Now, we choose a higher-order solver `SDE.SRIW1()` for better accuracy. By default,
+the higher order methods are adaptive. Let's first switch off adaptivity and
+compare the numerical and analytic solutions :
 
-By default, the higher order methods have adaptivity. Thus one can use
-
-```julia
-sol = solve(prob,SRIW1())
-plot(sol,plot_analytic=true)
+```@example sde
+sol = SDE.solve(prob, SDE.SRIW1(); dt, adaptive = false);
+nothing # hide
 ```
 
-![Better Automatic Solution](../assets/sde_auto_time.png)
-
-Here we allowed the solver to automatically determine a starting `dt`. This estimate
-at the beginning is conservative (small) to ensure accuracy. We can instead start
-the method with a larger `dt` by passing in a value for the starting `dt`:
-
-```julia
-sol = solve(prob,SRIW1(),dt=dt)
-plot(sol,plot_analytic=true)
+```@example sde
+plot(sol, plot_analytic = true)
 ```
 
-![Better Automatic Solution](../assets/sde_start_time.png)
+Now, let's allow the solver to automatically determine a starting `dt`. This estimate
+at the beginning is conservative (small) to ensure accuracy.
+
+```@example sde
+sol = SDE.solve(prob, SDE.SRIW1());
+nothing # hide
+```
+
+```@example sde
+plot(sol, plot_analytic = true)
+```
+
+We can instead start the method with a larger `dt` by passing it to `solve`:
+
+```@example sde
+sol = SDE.solve(prob, SDE.SRIW1(); dt);
+nothing # hide
+```
+
+```@example sde
+plot(sol, plot_analytic = true)
+```
 
 ### Ensemble Simulations
 
@@ -108,24 +114,26 @@ Instead of solving single trajectories, we can turn our problem into a `Ensemble
 to solve many trajectories all at once. This is done by the `EnsembleProblem`
 constructor:
 
-```julia
-ensembleprob = EnsembleProblem(prob)
+```@example sde
+ensembleprob = SDE.EnsembleProblem(prob)
 ```
 
 The solver commands are defined [at the Parallel Ensemble Simulations page](@ref ensemble).
-For example we can choose to have 1000 trajectories via `trajectories=1000`. In addition,
+For example, we can choose to have 1000 trajectories via `trajectories=1000`. In addition,
 this will automatically parallelize using Julia native parallelism if extra processes
 are added via `addprocs()`, but we can change this to use multithreading via
-`EnsembleThreads()`. Together, this looks like:
+`SDE.EnsembleThreads()`. Together, this looks like:
 
-```julia
-sol = solve(ensembleprob,EnsembleThreads(),trajectories=1000)
+```@example sde
+sol = SDE.solve(ensembleprob, SDE.EnsembleThreads(), trajectories = 1000);
+@info "Ensemble solution computed with $(length(sol.u)) trajectories" # hide
+nothing # hide
 ```
 
-!!! warn
-
-    If you use a custom noise process, you might need to specify it in a custom prob_func
-    in the EnsembleProblem constructor, as each trajectory needs its own noise process.
+!!! warning
+    
+    If you use a custom noise process, you might need to specify it in a custom `prob_func`
+    in the `EnsembleProblem` constructor, as each trajectory needs its own noise process.
 
 Many more controls are defined at the [Ensemble simulations page](@ref ensemble),
 including analysis tools.
@@ -133,98 +141,103 @@ A very simple analysis can be done with the `EnsembleSummary`, which builds
 mean/var statistics and has an associated plot recipe. For example, we can get
 the statistics at every `0.01` timesteps and plot the average + error using:
 
-```julia
-using DifferentialEquations.EnsembleAnalysis
-summ = EnsembleSummary(sol,0:0.01:1)
-plot(summ,labels="Middle 95%")
-summ = EnsembleSummary(sol,0:0.01:1;quantiles=[0.25,0.75])
-plot!(summ,labels="Middle 50%",legend=true)
+```@example sde
+import StochasticDiffEq as SDE
+summ = SDE.EnsembleSummary(sol, 0:0.01:1)
+plot(summ, labels = "Middle 95%")
+summ = SDE.EnsembleSummary(sol, 0:0.01:1; quantiles = [0.25, 0.75])
+plot!(summ, labels = "Middle 50%", legend = true)
 ```
 
-![sde_tutorial_monte](../assets/sde_tutorial_monte.png)
-
-Additionally we can easily calculate the correlation between the values at `t=0.2`
+Additionally, we can easily calculate the correlation between the values at `t=0.2`
 and `t=0.7` via
 
-```julia
-timepoint_meancor(sim,0.2,0.7) # Gives both means and then the correlation coefficient
+```@example sde
+SDE.EnsembleAnalysis.timepoint_meancor(sol, 0.2, 0.7) # Gives both means and then the correlation coefficient
 ```
 
 ## Example 2: Systems of SDEs with Diagonal Noise
 
-More generally, an SDE
+In general, a system of SDEs
 
 ```math
-du = f(u,p,t)dt + g(u,p,t)dW
+du = f(u,p,t)dt + g(u,p,t)dW,
 ```
 
-generalizes to systems of equations is done in the same way as ODEs. Here, `g`
-is now a matrix of values. One common case, and the default for DifferentialEquations.jl,
-is diagonal noise where `g` is a diagonal matrix. This means that every function in
-the system gets a different random number. Instead of handling matrices in this case,
-we simply define both `f` and `g` as in-place functions. Thus `f(du,u,p,t)` gives a
-vector of `du` which is the deterministic change, and `g(du2,u,p,t)` gives a vector
-`du2` for which `du2.*W` is the stochastic portion of the equation.
+where `u` is now a vector of variables, `f` is a vector, and `g` is a matrix, is numerically integrated in the same way as ODEs. A common scenario, which is the default for DifferentialEquations.jl, is that every variable in the system gets a different random kick. This is the case when `g` is a diagonal matrix. Correspondingly, we say that we have a diagonal noise.
 
-For example, the Lorenz equation with additive noise has the same deterministic
-portion as the Lorenz equations, but adds an additive noise, which is simply
-`3*N(0,dt)` where `N` is the normal distribution `dt` is the time step, to each
-step of the equation. This is done via:
+We handle this in a simple manner by defining the deterministic part `f!(du,u,p,t)` and the stochastic part
+`g!(du2,u,p,t)` as in-place functions, but note that our convention is that the function `g!` only defines and modifies the diagonal entries of `g` matrix.
 
-```julia
-function lorenz(du,u,p,t)
-  du[1] = 10.0(u[2]-u[1])
-  du[2] = u[1]*(28.0-u[3]) - u[2]
-  du[3] = u[1]*u[2] - (8/3)*u[3]
+As an example, we consider a stochastic variant of the Lorenz equations, where we add to each of `u₁, u₂, u₃` their own simple noise `3*N(0,dt)`. Here, `N` is the normal distribution and `dt` is the time step. This is done as follows:
+
+```@example sde2
+import StochasticDiffEq as SDE
+import Plots: plot
+
+function f!(du, u, p, t)
+    du[1] = 10.0 * (u[2] - u[1])
+    du[2] = u[1] * (28.0 - u[3]) - u[2]
+    du[3] = u[1] * u[2] - (8 / 3) * u[3]
+    return
 end
 
-function σ_lorenz(du,u,p,t)
-  du[1] = 3.0
-  du[2] = 3.0
-  du[3] = 3.0
+function g!(du, u, p, t)  # It actually represents a diagonal matrix [3.0 0 0; 0 3.0 0; 0 0 3.0]
+    du[1] = 3.0
+    du[2] = 3.0
+    du[3] = 3.0
+    return
 end
 
-prob_sde_lorenz = SDEProblem(lorenz,σ_lorenz,[1.0,0.0,0.0],(0.0,10.0))
-sol = solve(prob_sde_lorenz)
-plot(sol,idxs=(1,2,3))
+prob_sde_lorenz = SDE.SDEProblem(f!, g!, [1.0, 0.0, 0.0], (0.0, 10.0))
+sol = SDE.solve(prob_sde_lorenz);
+nothing # hide
 ```
 
-![stochastic_3d_lorenz](../assets/stochastic_3d_lorenz.png)
+```@example sde2
+plot(sol, idxs = (1, 2, 3))
+```
 
 Note that it's okay for the noise function to mix terms. For example
 
-```julia
-function σ_lorenz(du,u,p,t)
-  du[1] = sin(u[3])*3.0
-  du[2] = u[2]*u[1]*3.0
-  du[3] = 3.0
+```@example sde2
+function g!(du, u, p, t)
+    du[1] = sin(u[3]) * 3.0
+    du[2] = u[2] * u[1] * 3.0
+    du[3] = 3.0
+    return
 end
 ```
 
-is a valid noise function, which will once again give diagonal noise by `du2.*W`.
+is a valid noise function.
 
 ## Example 3: Systems of SDEs with Scalar Noise
 
-In this example we'll solve a system of SDEs with scalar noise. This means that
-the same noise process is applied to all SDEs. First we need to define a
+In this example, we'll solve a system of SDEs with scalar noise. This means that
+the same noise process is applied to all SDEs. We need to define a
 scalar noise process
 [using the Noise Process interface](@ref noise_process).
 Since we want a `WienerProcess` that starts at `0.0` at time `0.0`, we use the
-command `W = WienerProcess(0.0,0.0,0.0)` to define the Brownian motion we want,
+command `W = SDE.WienerProcess(0.0,0.0,0.0)` to define the Brownian motion we want,
 and then give this to the `noise` option in the `SDEProblem`. For a full example,
 let's solve a linear SDE with scalar noise using a high order algorithm:
 
-```julia
-f(du,u,p,t) = (du .= u)
-g(du,u,p,t) = (du .= u)
-u0 = rand(4,2)
+```@example sde3
+import StochasticDiffEq as SDE
+import Plots: plot
+f!(du, u, p, t) = (du .= u)
+g!(du, u, p, t) = (du .= u)
+u0 = rand(4, 2)
 
-W = WienerProcess(0.0,0.0,0.0)
-prob = SDEProblem(f,g,u0,(0.0,1.0),noise=W)
-sol = solve(prob,SRIW1())
+W = SDE.WienerProcess(0.0, 0.0, 0.0)
+prob = SDE.SDEProblem(f!, g!, u0, (0.0, 1.0), noise = W)
+sol = SDE.solve(prob, SDE.SRIW1());
+nothing # hide
 ```
 
-![Scalar Noise](../assets/matrix_sde_scalar_noise.png)
+```@example sde3
+plot(sol)
+```
 
 ## Example 4: Systems of SDEs with Non-Diagonal Noise
 
@@ -232,9 +245,9 @@ In the previous examples we had diagonal noise, that is a vector of random numbe
 `dW` whose size matches the output of `g` where the noise is applied element-wise,
 and scalar noise where a single random variable is applied to all dependent variables.
 However, a more general type of noise allows for the terms to linearly mixed via `g`
-being a matrix.
+being a general nondiagonal matrix.
 
-(Note that nonlinear mixings are not SDEs but fall under the more general class of
+Note that nonlinear mixings are not SDEs but fall under the more general class of
 random ordinary differential equations (RODEs) which have a
 [separate set of solvers](@ref rode_example).
 
@@ -242,21 +255,24 @@ Let's define a problem with four Wiener processes and two dependent random varia
 In this case, we will want the output of `g` to be a 2x4 matrix, such that the solution
 is `g(u,p,t)*dW`, the matrix multiplication. For example, we can do the following:
 
-```julia
-f(du,u,p,t) = du .= 1.01u
-function g(du,u,p,t)
-  du[1,1] = 0.3u[1]
-  du[1,2] = 0.6u[1]
-  du[1,3] = 0.9u[1]
-  du[1,4] = 0.12u[1]
-  du[2,1] = 1.2u[2]
-  du[2,2] = 0.2u[2]
-  du[2,3] = 0.3u[2]
-  du[2,4] = 1.8u[2]
+```@example sde4
+import StochasticDiffEq as SDE
+f!(du, u, p, t) = du .= 1.01u
+function g!(du, u, p, t)
+    du[1, 1] = 0.3u[1]
+    du[1, 2] = 0.6u[1]
+    du[1, 3] = 0.9u[1]
+    du[1, 4] = 0.12u[1]
+    du[2, 1] = 1.2u[2]
+    du[2, 2] = 0.2u[2]
+    du[2, 3] = 0.3u[2]
+    du[2, 4] = 1.8u[2]
+    return
 end
-prob = SDEProblem(f,g,ones(2),(0.0,1.0),noise_rate_prototype=zeros(2,4))
+prob = SDE.SDEProblem(f!, g!, ones(2), (0.0, 1.0), noise_rate_prototype = zeros(2, 4))
 ```
-In our `g` we define the functions for computing the values of the matrix.
+
+In our `g!` we define the functions for computing the values of the matrix.
 We can now think of the SDE that this solves as the system of equations
 
 ```math
@@ -267,46 +283,47 @@ du_2 = f_2(u,p,t)dt + g_{21}(u,p,t)dW_1 + g_{22}(u,p,t)dW_2 + g_{23}(u,p,t)dW_3 
 meaning that for example `du[1,1]` and `du[2,1]` correspond to stochastic changes with
 the same random number in the first and second SDEs.
 
-
 !!! note
+    
     This problem can only be solved my SDE methods which are compatible with non-diagonal
     noise. This is discussed [in the SDE solvers page](@ref sde_solve).
 
 The matrix itself is determined by the keyword argument `noise_rate_prototype` in the `SDEProblem`
-constructor. This is a prototype for the type that `du` will be in `g`. This can
-be any `AbstractMatrix` type. Thus for example, we can define the problem as
+constructor. This is a prototype for the type that `du` will be in `g!`. This can
+be any `AbstractMatrix` type. Thus, we can define the problem as
 
-```julia
-
+```@example sde4
 # Define a sparse matrix by making a dense matrix and setting some values as not zero
-A = zeros(2,4)
-A[1,1] = 1
-A[1,4] = 1
-A[2,4] = 1
-A=sparse(A)
+import SparseArrays: sparse
+A = zeros(2, 4)
+A[1, 1] = 1
+A[1, 4] = 1
+A[2, 4] = 1
+A = sparse(A)
 
-# Make `g` write the sparse matrix values
-function g(du,u,p,t)
-  du[1,1] = 0.3u[1]
-  du[1,4] = 0.12u[2]
-  du[2,4] = 1.8u[2]
+# Make `g!` write the sparse matrix values
+function g!(du, u, p, t)
+    du[1, 1] = 0.3u[1]
+    du[1, 4] = 0.12u[2]
+    du[2, 4] = 1.8u[2]
+    return
 end
 
-# Make `g` use the sparse matrix
-prob = SDEProblem(f,g,ones(2),(0.0,1.0),noise_rate_prototype=A)
+# Make `g!` use the sparse matrix
+prob = SDE.SDEProblem(f!, g!, ones(2), (0.0, 1.0), noise_rate_prototype = A)
 ```
 
-and now `g(u,p,t)` writes into a sparse matrix, and `g(u,p,t)*dW` is sparse matrix
+and now `g!(u,p,t)` writes into a sparse matrix, and `g!(u,p,t)*dW` is sparse matrix
 multiplication.
 
-## Example 4: Colored Noise
+## Example 5: Colored Noise
 
 Colored noise can be defined [using the Noise Process interface](@ref noise_process).
 In that portion of the docs, it is shown how to define your own noise process
 `my_noise`, which can be passed to the SDEProblem
 
 ```julia
-SDEProblem(f,g,u0,tspan,noise=my_noise)
+SDE.SDEProblem(f!, g!, u0, tspan, noise = my_noise)
 ```
 
 Note that general colored noise problems are only compatible with the `EM` and `EulerHeun` methods.
@@ -317,44 +334,50 @@ This is discussed [in the SDE solvers page](@ref sde_solve).
 Let's define the Heston equation from financial mathematics:
 
 ```math
-dS = μSdt + \sqrt{v}SdW_1 \\
-dv = κ(Θ-v)dt + σ\sqrt{v}dW_2 \\
-dW_1 dW_2 = ρ dt
+\begin{align*}
+dS &= μS \, dt + \sqrt{v}S \, dW_1 \\
+dv &= κ(Θ-v) \, dt + σ\sqrt{v} \, dW_2 \\
+dW_1 \, dW_2 &= ρ \, dt
+\end{align*}
 ```
 
 In this problem, we have a diagonal noise problem given by:
 
-```julia
-function f(du,u,p,t)
-  du[1] = μ*u[1]
-  du[2] = κ*(Θ-u[2])
+```@example sde4
+function f!(du, u, p, t)
+    du[1] = μ * u[1]
+    du[2] = κ * (Θ - u[2])
+    return
 end
-function g(du,u,p,t)
-  du[1] = √u[2]*u[1]
-  du[2] = Θ*√u[2]
+function g!(du, u, p, t)
+    du[1] = √u[2] * u[1]
+    du[2] = σ * √u[2]
+    return
 end
 ```
 
 However, our noise has a correlation matrix for some constant `ρ`. Choosing `ρ=0.2`:
 
-```julia
-Γ = [1 ρ;ρ 1]
+```@example sde4
+ρ = 0.2
+Γ = [1 ρ; ρ 1]
 ```
 
 To solve this, we can define a `CorrelatedWienerProcess` which starts at zero (`W(0)=0`)
 via:
 
-```julia
-heston_noise = CorrelatedWienerProcess!(Γ,tspan[1],zeros(2),zeros(2))
+```@example sde4
+tspan = (0.0, 1.0)
+heston_noise = SDE.CorrelatedWienerProcess!(Γ, tspan[1], zeros(2), zeros(2))
 ```
 
 This is then used to build the SDE:
 
-```julia
-SDEProblem(f,g,u0,tspan,noise=heston_noise)
+```@example sde4
+SDE.SDEProblem(f!, g!, ones(2), tspan, noise = heston_noise)
 ```
 
-Of course, to fully define this problem we need to define our constants. Constructors
+Of course, to fully define this problem, we need to define our constants. Constructors
 for making common models like this easier to define can be found in the modeling
 toolkits. For example, the `HestonProblem` is pre-defined as part of the
-[financial modeling tools](@ref financial_models).
+[financial modeling tools](https://github.com/SciML/DiffEqFinancial.jl).

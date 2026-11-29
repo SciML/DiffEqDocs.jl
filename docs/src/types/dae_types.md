@@ -11,19 +11,22 @@ SciMLBase.DAEFunction
 SciMLBase.DAESolution
 ```
 
+## Alias Specifier
+
+```@docs
+SciMLBase.DAEAliasSpecifier
+```
+
 ## Example Problems
 
-Examples problems can be found in [DiffEqProblemLibrary.jl](https://github.com/SciML/DiffEqProblemLibrary.jl/blob/master/src/dae_premade_problems.jl).
+Examples problems can be found in [DiffEqProblemLibrary.jl](https://github.com/SciML/DiffEqProblemLibrary.jl/tree/master/lib/DAEProblemLibrary).
 
 To use a sample problem, such as `prob_dae_resrob`, you can do something like:
 
 ```julia
-#] add DiffEqProblemLibrary
-using DiffEqProblemLibrary.DAEProblemLibrary
-# load problems
-DAEProblemLibrary.importdaeproblems()
+import DiffEqProblemLibrary.DAEProblemLibrary, Sundials
 prob = DAEProblemLibrary.prob_dae_resrob
-sol = solve(prob,IDA())
+sol = solve(prob, Sundials.IDA())
 ```
 
 ```@meta

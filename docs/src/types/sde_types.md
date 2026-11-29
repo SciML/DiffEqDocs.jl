@@ -10,19 +10,26 @@ SciMLBase.SDEFunction
 `SDEProblem` solutions return an `RODESolution`. For more information, see the
 [RODE problem definition page](@ref rode_problem) for the `RODESolution` docstring.
 
+## Alias Specifier
+
+```@docs
+SciMLBase.SDEAliasSpecifier
+```
+
 ## Example Problems
 
-Examples problems can be found in [DiffEqProblemLibrary.jl](https://github.com/SciML/DiffEqProblemLibrary.jl/blob/master/src/sde_premade_problems.jl).
+Examples problems can be found in [DiffEqProblemLibrary.jl](https://github.com/SciML/DiffEqProblemLibrary.jl/blob/master/lib/SDEProblemLibrary/src/SDEProblemLibrary.jl).
 
 To use a sample problem, such as `prob_sde_linear`, you can do something like:
 
 ```julia
 #] add DiffEqProblemLibrary
-using DiffEqProblemLibrary.SDEProblemLibrary
+import DiffEqProblemLibrary.SDEProblemLibrary
+import StochasticDiffEq as SDE
 # load problems
 SDEProblemLibrary.importsdeproblems()
 prob = SDEProblemLibrary.prob_sde_linear
-sol = solve(prob)
+sol = SDE.solve(prob)
 ```
 
 ```@meta

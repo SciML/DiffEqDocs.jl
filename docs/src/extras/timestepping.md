@@ -1,8 +1,22 @@
 # [Timestepping Method Descriptions](@id timestepping)
 
 ```@meta
-CurrentModule = OrdinaryDiffEq
+CurrentModule = OrdinaryDiffEqCore
 ```
+
+!!! note "OrdinaryDiffEq v7 controller refactor"
+    Starting with OrdinaryDiffEq v7, each controller (`IController`,
+    `PIController`, `PIDController`, `PredictiveController`) is a real object
+    that owns its own state. The `beta1`, `beta2`, `gamma`, `qmin`, `qmax`,
+    `qsteady_min`, `qsteady_max`, and `qoldinit` tuning parameters now live
+    on the controller struct, not on `integrator.opts`. The error estimate
+    previously stored as `integrator.EEst` is obtained with
+    `OrdinaryDiffEqCore.get_EEst(integrator)`. Fields `qold`, `q11`,
+    `erracc`, `dtacc`, and `q` moved from `ODEIntegrator` to the controller
+    cache (`integrator.controller_cache`). The pseudocode below uses the
+    pre-v7 field names to keep the algorithmic descriptions readable; in the
+    v7 codebase, each reference corresponds to the equivalent controller
+    struct / controller cache field.
 
 ## Common Setup
 
@@ -29,31 +43,32 @@ error is larger than the tolerances, and the step is accepted if
 
 ## Integral Controller (Standard Controller)
 
-The proportional control algorithm is the "standard algorithm" for adaptive
+The integral control algorithm is the “standard algorithm” for adaptive
 timestepping. Note that it is not the default in DifferentialEquations.jl
 because it is usually awful for performance, but it is explained first because
-it is the most widely taught algorithm and others build off of its techniques.
+it is the most widely taught algorithm and others build on its techniques.
 
 The control simply changes `dt` proportional to the error. There is an
 exponentiation based on the order of the algorithm which goes back to a result
 by Cechino for the optimal stepsize to reduce the error. The algorithm is:
 
 ```julia
-qtmp = integrator.EEst^(1/(alg_adaptive_order(integrator.alg)+1))/integrator.opts.gamma
-@fastmath q = max(inv(integrator.opts.qmax),min(inv(integrator.opts.qmin),qtmp))
-integrator.dtnew = integrator.dt/q
+qtmp = integrator.EEst^(1 / (alg_adaptive_order(integrator.alg) + 1)) /
+    integrator.opts.gamma
+@fastmath q = max(inv(integrator.opts.qmax), min(inv(integrator.opts.qmin), qtmp))
+integrator.dtnew = integrator.dt / q
 ```
 
-Thus `q` is the scaling factor for `dt`, and it must be between `qmin` and `qmax`.
+Thus, `q` is the scaling factor for `dt`, and it must be between `qmin` and `qmax`.
 `gamma` is the safety factor, `0.9`, for how much `dt` is decreased below the
-theoretical "optimal" value.
+theoretical “optimal” value.
 
-Since proportional control is "jagged", i.e. can cause large changes between
-one step to the next, it can effect the stability of explicit methods. Thus
+Since proportional control is “jagged”, i.e. can cause large changes between
+one step to the next, it can effect the stability of explicit methods. Thus,
 it's only applied by default to low order implicit solvers.
 
 ```@docs
-IController
+OrdinaryDiffEqCore.IController
 ```
 
 ## Proportional-Integral Controller (PI Controller)
@@ -66,13 +81,17 @@ for explicit solvers, and it's applied by default to the Rosenbrock methods
 as well. The form for the updates is:
 
 ```julia
-EEst,beta1,q11,qold,beta2 = integrator.EEst, integrator.opts.beta1, integrator.q11,integrator.qold,integrator.opts.beta2
+(; EEst, q11, qold) = integrator
+(; beta1, beta2) = integrator.opts
 @fastmath q11 = EEst^beta1
-@fastmath q = q11/(qold^beta2)
+@fastmath q = q11 / (qold^beta2)
 integrator.q11 = q11
-@fastmath q = max(inv(integrator.opts.qmax),min(inv(integrator.opts.qmin),q/integrator.opts.gamma))
+@fastmath q = max(
+    inv(integrator.opts.qmax),
+    min(inv(integrator.opts.qmin), q / integrator.opts.gamma)
+)
 if q <= integrator.opts.qsteady_max && q >= integrator.opts.qsteady_min
-  q = one(q)
+    q = one(q)
 end
 q
 ```
@@ -81,13 +100,13 @@ q
 history portion. `qoldinit` is the initialized value for the gain history.
 
 ```@docs
-PIController
+OrdinaryDiffEqCore.PIController
 ```
 
 ## Proportional-Integral-Derivative Controller (PID Controller)
 
 ```@docs
-PIDController
+OrdinaryDiffEqCore.PIDController
 ```
 
 ## Gustafsson Acceleration
@@ -100,12 +119,16 @@ for algorithms like the (E)SDIRK methods.
 ```julia
 gamma = integrator.opts.gamma
 niters = integrator.cache.newton_iters
-fac = min(gamma,(1+2*integrator.alg.max_newton_iter)*gamma/(niters+2*integrator.alg.max_newton_iter))
-expo = 1/(alg_order(integrator.alg)+1)
-qtmp = (integrator.EEst^expo)/fac
-@fastmath q = max(inv(integrator.opts.qmax),min(inv(integrator.opts.qmin),qtmp))
+fac = min(
+    gamma,
+    (1 + 2 * integrator.alg.max_newton_iter) * gamma /
+        (niters + 2 * integrator.alg.max_newton_iter)
+)
+expo = 1 / (alg_order(integrator.alg) + 1)
+qtmp = (integrator.EEst^expo) / fac
+@fastmath q = max(inv(integrator.opts.qmax), min(inv(integrator.opts.qmin), qtmp))
 if q <= integrator.opts.qsteady_max && q >= integrator.opts.qsteady_min
-  q = one(q)
+    q = one(q)
 end
 integrator.qold = q
 q
@@ -118,28 +141,118 @@ following logic is applied:
 
 ```julia
 if integrator.success_iter > 0
-  expo = 1/(alg_adaptive_order(integrator.alg)+1)
-  qgus=(integrator.dtacc/integrator.dt)*(((integrator.EEst^2)/integrator.erracc)^expo)
-  qgus = max(inv(integrator.opts.qmax),min(inv(integrator.opts.qmin),qgus/integrator.opts.gamma))
-  qacc=max(q,qgus)
+    expo = 1 / (alg_adaptive_order(integrator.alg) + 1)
+    qgus = (integrator.dtacc / integrator.dt) *
+        (integrator.EEst^2 / integrator.erracc)^expo
+    qgus = max(
+        inv(integrator.opts.qmax),
+        min(inv(integrator.opts.qmin), qgus / integrator.opts.gamma)
+    )
+    qacc = max(q, qgus)
 else
-  qacc = q
+    qacc = q
 end
 integrator.dtacc = integrator.dt
-integrator.erracc = max(1e-2,integrator.EEst)
-integrator.dt/qacc
+integrator.erracc = max(1.0e-2, integrator.EEst)
+integrator.dt / qacc
 ```
 
-When it rejects, its the same as the proportional control:
+When it rejects, it is the same as the proportional control:
 
 ```julia
 if integrator.success_iter == 0
-  integrator.dt *= 0.1
+    integrator.dt *= 0.1
 else
-  integrator.dt = integrator.dt/integrator.qold
+    integrator.dt = integrator.dt / integrator.qold
 end
 ```
 
 ```@docs
-PredictiveController
+OrdinaryDiffEqCore.PredictiveController
+```
+
+## Abstract Controller
+
+The `AbstractController` type allows one to implement custom adaptive
+timestepping schemes easily. This can be useful if one wants to use
+a priori error estimates, for instance.
+
+To implement a custom controller, subtype `AbstractController` for the
+specific DE system.
+
+```julia
+struct CustomController <: AbstractController
+end
+```
+
+and overload
+
+```julia
+function stepsize_controller!(integrator, controller::CustomController, alg)
+    ...
+    nothing
+end
+function step_accept_controller!(integrator, controller::CustomController, alg)
+    ...
+    nothing
+end
+function step_reject_controller!(integrator, controller::CustomController, alg)
+    ...
+    nothing
+end
+```
+
+For instance, the PI controller for SDEs can be reproduced by
+
+```julia
+struct CustomController <: StochasticDiffEq.AbstractController
+end
+
+function StochasticDiffEq.stepsize_controller!(
+        integrator::StochasticDiffEq.SDEIntegrator,
+        controller::CustomController, alg
+    )
+    integrator.q11 = DiffEqBase.value(
+        FastPower.fastpower(integrator.EEst, controller.beta1)
+    )
+    integrator.q = DiffEqBase.value(
+        integrator.q11 / FastPower.fastpower(integrator.qold, controller.beta2)
+    )
+    integrator.q = DiffEqBase.value(
+        max(
+            inv(integrator.opts.qmax),
+            min(
+                inv(integrator.opts.qmin),
+                integrator.q / integrator.opts.gamma
+            )
+        )
+    )
+    return
+end
+
+function StochasticDiffEq.step_accept_controller!(
+        integrator::StochasticDiffEq.SDEIntegrator,
+        controller::CustomController, alg
+    )
+    integrator.dtnew = DiffEqBase.value(integrator.dt / integrator.q) *
+        oneunit(integrator.dt)
+    return
+end
+
+function step_reject_controller!(
+        integrator::StochasticDiffEq.SDEIntegrator,
+        controller::CustomController, alg
+    )
+    return integrator.dtnew = integrator.dt / min(
+        inv(integrator.opts.qmin),
+        integrator.q11 / integrator.opts.gamma
+    )
+end
+```
+
+and used via
+
+```julia
+import StochasticDiffEq as SDE # EM
+sol = SDE.solve(prob, SDE.EM(); dt, adaptive = true, controller = CustomController())
 ```

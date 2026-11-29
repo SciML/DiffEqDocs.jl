@@ -2,8 +2,8 @@
 
 In many cases, a standard array may not be enough to fully hold the data for a
 model. Many of the solvers in DifferentialEquations.jl (only the native Julia
-methods) allow you to solve problems on `AbstractArray` types which allow you
-to extend the meaning of an array. This page describes some of the `AbstractArray`
+methods) allow you to solve problems on `AbstractArray` types, which allow you
+to extend the meaning of an array. This page describes some `AbstractArray`
 types which can be helpful for modeling differential equations problems.
 
 ## ArrayPartitions
@@ -13,13 +13,13 @@ ArrayPartitions in DiffEq are used for heterogeneous arrays. For example,
 into a single array. You can construct an `ArrayPartition` using RecursiveArrayTools.jl:
 
 ```julia
-using RecursiveArrayTools
+import RecursiveArrayTools: ArrayPartition
 A = ArrayPartition(x::AbstractArray...)
 ```
 
 where `x` is an array of arrays. Then, `A` will act like a single array, and its
-broadcast will be type stable, allowing for it to be used inside of the native Julia
-DiffEq solvers in an efficient way. This is a good way to generate an array which
+broadcast will be type stable, allowing for it to be efficiently used inside
+the native Julia DiffEq solvers. This is a good way to generate an array which
 has different units for different parts, or different amounts of precision.
 
 ### Usage
@@ -29,37 +29,40 @@ array, then the second, etc. all linearly. But `A.x` is where the arrays are sto
 Thus for
 
 ```julia
-using RecursiveArrayTools
-A = ArrayPartition(y,z)
+import RecursiveArrayTools: ArrayPartition
+A = ArrayPartition(y, z)
 ```
 
 We would have `A.x[1]==y` and `A.x[2]==z`. Broadcasting like `f.(A)` is efficient.
 
 ### Example: Dynamics Equations
 
-In this example we will show using heterogeneous units in dynamics equations. Our
+In this example, we will show using heterogeneous units in dynamics equations. Our
 arrays will be:
 
-```julia
-using Unitful, RecursiveArrayTools, DiffEqBase, OrdinaryDiffEq
-using LinearAlgebra
+```@example diffeq_arrays
+import DifferentialEquations as DE
+import RecursiveArrayTools: ArrayPartition
+import LinearAlgebra: norm
+import Unitful: @u_str      # Use units as u"..."
 
-r0 = [1131.340, -2282.343, 6672.423]u"km"
+r0 = [1131.34, -2282.343, 6672.423]u"km"
 v0 = [-5.64305, 4.30333, 2.42879]u"km/s"
-Δt = 86400.0*365u"s"
+Δt = 86400.0 * 365u"s"
 μ = 398600.4418u"km^3/s^2"
-rv0 = ArrayPartition(r0,v0)
+rv0 = ArrayPartition(r0, v0)
 ```
 
 Here, `r0` is the initial positions, and `v0` are the initial velocities. `rv0`
 is the `ArrayPartition` initial condition. We now write our update function in
 terms of the `ArrayPartition`:
 
-```julia
+```@example diffeq_arrays
 function f(dy, y, μ, t)
     r = norm(y.x[1])
     dy.x[1] .= y.x[2]
     dy.x[2] .= -μ .* y.x[1] / r^3
+    return
 end
 ```
 
@@ -70,9 +73,9 @@ broadcasting will be efficient.
 
 Now to solve our equations, we do the same thing as always in DiffEq:
 
-```julia
-prob = ODEProblem(f, rv0, (0.0u"s", Δt), μ)
-sol = solve(prob, Vern8())
+```@example diffeq_arrays
+prob = DE.ODEProblem(f, rv0, (0.0u"s", Δt), μ)
+sol = DE.solve(prob, DE.Vern8())
 ```
 
 ## MultiScaleArrays

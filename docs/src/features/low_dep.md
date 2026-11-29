@@ -6,36 +6,79 @@ options for controlling the dependency sizing and the compilation caching
 behavior to further refine this trade-off. The following methods are
 available for such controls.
 
+!!! note "DifferentialEquations.jl v8: scope reduction"
+    From v8 onwards, `using DifferentialEquations` only loads the ODE
+    solvers (i.e. `OrdinaryDiffEq`); the SDE / DDE / BVP / Jump / SteadyState /
+    Sundials / LinearSolve / NonlinearSolve / Optimization solver families
+    are no longer re-exported by the umbrella. The "use only the package
+    you need" pattern described on this page is therefore now the default
+    (and required) workflow for non-ODE solvers — see the
+    [scope-reduction migration table](@ref ordinarydiffeq_v7_migration) for
+    the full topic → package mapping.
+
 ## Controlling Function Specialization and Precompilation
 
 By default, DifferentialEquations.jl solvers make use of function wrapping
 techniques in order to fully precompile the solvers and thus decrease the
 compile time. However, in some cases you may wish to control this behavior,
 pushing more towards faster runtimes or faster compile times. This can be
-done by using the `specialization` arguments of the `AbstractDEProblem` 
+done by using the `specialization` arguments of the `AbstractDEProblem`
 constructors.
 
 For example, with the `ODEProblem` we have `ODEProblem{iip,specialize}(...)`.
-The this second type parameter controls the specialization level with the
+This second type parameter controls the specialization level with the
 following choices:
 
-- `SciMLBase.AutoSpecialize`: the default. Uses a late wrapping scheme to
-  hit a balance between runtime and compile time.
-- `SciMLBase.NoSpecialize`: this will never specialize on the constituant
-  functions, having the least compile time but the highest runtime.
-- `SciMLBase.FullSpecialize`: this will fully re-specialize the solver
-  on the given ODE, achieving the fastest runtimes while increasing the
-  compile times. This is what is recommended when benchmarking and when
-  running long computations, such as in optimization loops.
+  - `SciMLBase.AutoSpecialize`: the default. Uses a late wrapping scheme to
+    hit a balance between runtime and compile time.
+  - `SciMLBase.NoSpecialize`: this will never specialize on the constituent
+    functions, having the least compile time but the highest runtime.
+  - `SciMLBase.FullSpecialize`: this will fully re-specialize the solver
+    on the given ODE, achieving the fastest runtimes while increasing the
+    compile times. This is what is recommended when benchmarking and when
+    running long computations, such as in optimization loops.
 
 For more information on the specialization levels, please see
-[the SciMLBase documentation on specialization levels](https://scimlbase.sciml.ai/stable/interfaces/Problems/#Specialization-Levels)
+[the SciMLBase documentation on specialization levels](https://docs.sciml.ai/SciMLBase/stable/interfaces/Problems/#Specialization-Levels).
+
+DifferentialEquations.jl and its ODE package OrdinaryDiffEq.jl precompile
+some standard problem types and solvers. The problem types include the
+three specialization levels described above and the default setting.
+The solvers include some
+
+  - standard solvers for non-stiff problems such as `Tsit5()`
+  - standard solvers for stiff problems such as `Rosenbrock23()`
+  - standard solvers with stiffness detection such as `AutoTsit5(Rosenbrock23())`
+  - low-storage methods for conservation laws such as `SSPRK43()`
+    (precompilation disabled by default)
+
+To adapt the amount of precompilation, you can use
+[Preferences.jl](https://github.com/JuliaPackaging/Preferences.jl).
+For example, to turn off precompilation for non-default problem types
+(specialization levels) and all stiff/implicit/low-storage solvers,
+you can execute the following code in your active project.
+
+```julia
+import Preferences: set_preferences!
+import UUIDs: UUID
+set_preferences!(UUID("1dea7af3-3e70-54e6-95c3-0bf5283fa5ed"), "PrecompileNonStiff" => true)
+set_preferences!(UUID("1dea7af3-3e70-54e6-95c3-0bf5283fa5ed"), "PrecompileStiff" => false)
+set_preferences!(UUID("1dea7af3-3e70-54e6-95c3-0bf5283fa5ed"), "PrecompileAutoSwitch" => false)
+set_preferences!(UUID("1dea7af3-3e70-54e6-95c3-0bf5283fa5ed"), "PrecompileLowStorage" => false)
+set_preferences!(UUID("1dea7af3-3e70-54e6-95c3-0bf5283fa5ed"), "PrecompileDefaultSpecialize" => true)
+set_preferences!(UUID("1dea7af3-3e70-54e6-95c3-0bf5283fa5ed"), "PrecompileAutoSpecialize" => false)
+set_preferences!(UUID("1dea7af3-3e70-54e6-95c3-0bf5283fa5ed"), "PrecompileFunctionWrapperSpecialize" => false)
+set_preferences!(UUID("1dea7af3-3e70-54e6-95c3-0bf5283fa5ed"), "PrecompileNoSpecialize" => false)
+```
+
+This will create a `LocalPreferences.toml` file next to the currently active
+`Project.toml` file.
 
 ## Decreasing Dependency Size by Direct Dependence on Specific Solvers
 
 DifferentialEquations.jl is a large library containing the functionality of
-many different solver and addon packages. However in many cases you may want
-to cut down on the size of the dependency and only use the parts of the
+many different solver and add-on packages. However, often you may want
+to cut down on the size of the dependency and only use the parts of
 the library which are essential to your application. This is possible
 due to SciML's modular package structure.
 
@@ -46,7 +89,7 @@ reexport SciMLBase.jl (which holds the problem and solution types) and so
 OrdinaryDiffEq.jl is all that's needed. Thus replacing
 
 ```julia
-using DifferentialEquations
+import DifferentialEquations as DE
 ```
 
 with
@@ -54,7 +97,7 @@ with
 ```julia
 #Add the OrdinaryDiffEq Package first!
 #using Pkg; Pkg.add("OrdinaryDiffEq")
-using OrdinaryDiffEq
+import OrdinaryDiffEq as ODE
 ```
 
 will work if these are the only features you are using.
@@ -63,54 +106,48 @@ will work if these are the only features you are using.
 
 In general, you will always need SciMLBase.jl, since it defines all of the
 fundamental types, but the solvers will automatically reexport it.
-For solvers, you typically only need that solver package.
+For solvers, you typically only require that solver package.
 So SciMLBase+Sundials, SciMLBase+LSODA, etc. will get you the common interface
 with that specific solver setup. SciMLBase.jl is a very lightweight dependency,
-so there is no issue here! For PDEs, you normally need SciMLBase+DiffEqPDEBase
-in addition to the solver package.
+so there is no issue here!
 
-For the addon packages, you will normally need SciMLBase, the solver package
-you choose, and the addon package. So for example, for parameter estimation you
-would likely want SciMLBase+OrdinaryDiffEq+DiffEqParamEstim. If you aren't sure
-which package a specific command is from, then use `@which`. For example, from
-the parameter estimation docs we have:
+For the add-on packages, you will normally need SciMLBase, the solver package
+you choose, and the add-on package. So for example, for predefined callbacks you
+would likely want SciMLBase+OrdinaryDiffEq+DiffEqCallbacks. For example, the
+callback `ProbIntsUncertainty` lives in `DiffEqCallbacks` and the explicit Euler
+solver lives in `OrdinaryDiffEqLowOrderRK`, so this fully-explicit form replaces
+the old `using DifferentialEquations` shape:
 
-```julia
-using DifferentialEquations
-function f(du,u,p,t)
-  dx = p[1]*u[1] - u[1]*u[2]
-  dy = -3*u[2] + u[1]*u[2]
+```@example low_dep_1
+import OrdinaryDiffEq as ODE
+import OrdinaryDiffEqLowOrderRK: Euler
+import DiffEqCallbacks: ProbIntsUncertainty
+import SciMLBase: EnsembleProblem
+function fitz(du, u, p, t)
+    V, R = u
+    a, b, c = p
+    du[1] = c * (V - V^3 / 3 + R)
+    du[2] = -(1 / c) * (V - a - b * R)
+    return
 end
-
-u0 = [1.0;1.0]
-tspan = (0.0,10.0)
-p = [1.5]
-prob = ODEProblem(f,u0,tspan,p)
-sol = solve(prob,Tsit5())
-t = collect(range(0, stop=10, length=200))
-randomized = VectorOfArray([(sol(t[i]) + .01randn(2)) for i in 1:length(t)])
-using RecursiveArrayTools
-data = convert(Array,randomized)
-cost_function = build_loss_objective(prob,t,data,Tsit5(),maxiters=10000)
+u0 = [-1.0; 1.0]
+tspan = (0.0, 20.0)
+p = (0.2, 0.2, 3.0)
+prob = ODE.ODEProblem(fitz, u0, tspan, p)
+cb = ProbIntsUncertainty(0.2, 1)
+ensemble_prob = EnsembleProblem(prob)
+sim = ODE.solve(ensemble_prob, Euler(), trajectories = 100, callback = cb, dt = 1 / 10)
 ```
 
-If we wanted to know where `build_loss_objective` came from, we can do:
+If you encounter an unfamiliar name and want to discover which package owns it,
+use `@which`:
 
-```julia
-@which build_loss_objective(prob,t,data,Tsit5(),maxiters=10000)
-
-(::DiffEqParamEstim.#kw##build_loss_objective)(::Array{Any,1}, ::DiffEqParamEstim.#build_loss_objective, prob::SciMLBase.DEProblem, t, data, alg)
+```@example low_dep_1
+import InteractiveUtils: @which # hide
+@which ProbIntsUncertainty(0.2, 1)
 ```
 
-This says it's in the DiffEqParamEstim.jl package. Thus in this case, we could have
-done
-
-```julia
-using OrdinaryDiffEq, DiffEqParamEstim
-```
-
-instead of the full `using DifferentialEquations`. Note that due to the way
-Julia dependencies work, any internal function in the package will work. The only
-dependencies you need to explicitly `using` are the functions you are specifically
-calling. Thus this method can be used to determine all of the DiffEq packages
-you are using.
+Note that due to the way Julia dependencies work, any internal function in the
+package will work. The only dependencies you need to explicitly `using` are the
+functions you are specifically calling. Thus, this method can be used to
+determine all of the DiffEq packages you are using.

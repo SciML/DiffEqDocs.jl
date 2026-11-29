@@ -11,19 +11,26 @@ SciMLBase.ODEFunction
 SciMLBase.ODESolution
 ```
 
+## ODE Alias Specifier
+
+```@docs
+SciMLBase.ODEAliasSpecifier
+```
+
 ## Example Problems
 
-Example problems can be found in [DiffEqProblemLibrary.jl](https://github.com/SciML/DiffEqProblemLibrary.jl/tree/master/src/ode).
+Example problems can be found in [DiffEqProblemLibrary.jl](https://github.com/SciML/DiffEqProblemLibrary.jl/tree/master/lib/ODEProblemLibrary/src).
 
 To use a sample problem, such as `prob_ode_linear`, you can do something like:
 
 ```julia
 #] add DiffEqProblemLibrary
-using DiffEqProblemLibrary.ODEProblemLibrary
+import DiffEqProblemLibrary.ODEProblemLibrary
+import DifferentialEquations as DE
 # load problems
 ODEProblemLibrary.importodeproblems()
 prob = ODEProblemLibrary.prob_ode_linear
-sol = solve(prob)
+sol = DE.solve(prob)
 ```
 
 ```@meta

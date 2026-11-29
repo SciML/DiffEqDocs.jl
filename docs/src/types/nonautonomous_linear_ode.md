@@ -1,7 +1,7 @@
 # [Non-autonomous Linear ODE / Lie Group Problems](@id nonauto_dynamical_prob)
 
 Non-autonomous linear ODEs show up in a lot of scientific problems where
-the differential equation lives on a manifold such as Lie Group. In these
+the differential equation lives on a manifold, such as a Lie Group. In these
 situations, specialized solvers can be utilized to enforce physical bounds
 on the solution and enhance the solving.
 
@@ -10,46 +10,51 @@ on the solution and enhance the solving.
 These algorithms require a Non-autonomous linear ODE of the form:
 
 ```math
-u^\prime = A(u,p,t)u
+u' = A(u,p,t) u
 ```
 
-Where ``A`` is an [AbstractDiffEqOperator](@ref DiffEqOperators) that is 
-multiplied against ``u``. Many algorithms specialize on the form of ``A``, 
-such as ``A`` being a constant or ``A`` being only time-dependent (``A(t)``). 
+Where ``A`` is an AbstractSciMLOperator (see SciMLOperators.jl for more information) that is
+multiplied against ``u``. Many algorithms specialize on the form of ``A``,
+such as ``A`` being a constant or ``A`` being only time-dependent (``A(t)``).
 
 ### Construction
 
 Creating a non-autonomous linear ODE is the same as an `ODEProblem`, except `f`
-is represented by an `AbstractDiffEqOperator` (note: this means that any standard
+is represented by an `AbstractSciMLOperator` (note: this means that any standard
 ODE solver can also be applied to problems written in this form). As an example:
 
 ```julia
-function update_func(A,u,p,t)
-    A[1,1] = cos(t)
-    A[2,1] = sin(t)
-    A[1,2] = -sin(t)
-    A[2,2] = cos(t)
+function update_func(A, u, p, t)
+    A[1, 1] = cos(t)
+    A[2, 1] = sin(t)
+    A[1, 2] = -sin(t)
+    A[2, 2] = cos(t)
+    return
 end
-A = DiffEqArrayOperator(ones(2,2),update_func=update_func)
-prob = ODEProblem(A, ones(2), (10, 50.))
+
+import SciMLOperators
+A = SciMLOperators.MatrixOperator(ones(2, 2), update_func! = update_func)
+prob = ODEProblem(A, ones(2), (10, 50.0))
 ```
 
-defines a quasi-linear ODE ``u^\prime = A(t)u`` where the components of ``A`` are
+defines a quasi-linear ODE ``u' = A(t) u`` where the components of ``A`` are
 the given functions. Using that formulation, we can see that the general form is
-``u^\prime = A(u,p,t)u``, for example:
+``u' = A(u,p,t) u``, for example:
 
 ```julia
-function update_func(A,u,p,t)
-    A[1,1] = 0
-    A[2,1] = 1
-    A[1,2] = -2*(1 - cos(u[2]) - u[2]*sin(u[2]))
-    A[2,2] = 0
+function update_func(A, u, p, t)
+    A[1, 1] = 0
+    A[2, 1] = 1
+    A[1, 2] = -2 * (1 - cos(u[2]) - u[2] * sin(u[2]))
+    A[2, 2] = 0
+    return
 end
 ```
 
-has a state-dependent linear operator. Note that many other `AbstractDiffEqOperator`s
-can be used and `DiffEqArrayOperator` is just one version that represents `A` via
-a matrix (other choices are matrix-free).
+has a state-dependent linear operator. Note that many other `AbstractSciMLOperator`s
+can be used, and `MatrixOperator` is just one version that represents `A` via
+a matrix (other choices are matrix-free). See the [SciMLOperators.jl](https://docs.sciml.ai/SciMLOperators/stable/)
+documentation for more information.
 
 Note that if ``A`` is a constant, then it is sufficient to supply ``A`` directly without
 an `update_func`.
@@ -59,7 +64,7 @@ an `update_func`.
 Note that the affine equation
 
 ```math
-u^\prime = A(u,p,t)u + g(u,p,t)
+u' = A(u,p,t) u + g(u,p,t)
 ```
 
 can be written as a linear form by extending the size of the system by one to have a
