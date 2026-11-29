@@ -297,32 +297,40 @@ eqns_n = mapvalues(f -> ((args...) -> f(consts_n, args...)), eqns)
 end
 ```
 
-We pack the simulation parameters and the equations into a `NamedTuple` for `ODEProblem`.
+We convert Unitful parameters to SI before stripping their units. Plain numeric parameters are interpreted as SI values. We pack the converted parameters and the equations into a `NamedTuple` for `ODEProblem`.
 
 ```@example rogers
-arguments = (
-    p = NamedTuple{keys(params)}(Unitful.ustrip.(values(params))),
-    f = eqns_n
-)
+strip_si(unit, value) = ustrip(unit, value)
+strip_si(unit, value::Real) = value
+
 function simulate(; time_range = (0.0, 20.0), initial_saturation = 1, parameters = params)
     initial_state = Unitful.ustrip.(u0)
     initial_state[Int(S)] = initial_saturation
-    arguments = (
-        p = NamedTuple{keys(parameters)}(Unitful.ustrip.(values(parameters))),
-        f = eqns_n
+    params_si = (
+        U = strip_si(u"m/s", parameters.U),
+        rho_0 = strip_si(u"kg/m^3", parameters.rho_0),
+        n_0 = strip_si(u"kg^-1", parameters.n_0),
     )
+    arguments = (p = params_si, f = eqns_n)
 
     return (
         DE.solve(DE.ODEProblem(rhs!, initial_state, time_range, arguments), saveat = 0.1),
         arguments.p)
 end
-solution, params = simulate()
+solution, params_si = simulate()
 @testset "20-second parcel solve" begin # hide
     @test SciMLBase.successful_retcode(solution) # hide
     @test solution.t[end] == 20.0 # hide
     # Terminal temperature and radius from an independent integration in altitude. # hide
     @test isapprox(solution[Int(T), end], 279.036; atol = 0.01) # hide
     @test isapprox(solution[Int(r), end] * 1e6, 9.697; atol = 0.01) # hide
+end # hide
+
+@testset "SI simulation parameters" begin # hide
+    converted, converted_params = simulate(; time_range = (0.0, 0.2), parameters = merge(params, (U = 36u"km/hr",))) # hide
+    @test converted_params.U ≈ 10 # hide
+    @test SciMLBase.successful_retcode(converted) # hide
+    @test_throws Unitful.DimensionError simulate(; parameters = merge(params, (U = 1u"s",))) # hide
 end # hide
 ```
 
@@ -352,10 +360,11 @@ Plots.plot!(twinx(), solution.t, (solution[Int(S), :] .- 1) .* 100,
 
 ### Figure 2 — Liquid Water Content
 
-Just as easily we can recreate Fig. 2 form the article.
+Figure 2 gives the liquid water mixing ratio in grams per kilogram of air. Each spherical droplet has volume ``4\pi r^3/3``. The initial radius of 8 µm and concentration of 200 droplets/cm³ give about 0.43117 g/kg.
 
 ```@example rogers
-ksi = 4.0 * π * consts_n.ρ_l * params.n_0 * (solution[Int(r), :] .^ 3)
+ksi = 1000 * (4π / 3) * consts_n.ρ_l * params_si.n_0 * (solution[Int(r), :] .^ 3)
+@test isapprox(first(ksi), 0.43117; atol = 1e-5) # hide
 
 Plots.plot(solution.t, solution[Int(T), :],
     ylabel = "Temperature T [K]",
@@ -370,7 +379,7 @@ Plots.plot!(twiny(), solution[Int(p), :] ./ 100, solution[Int(T), :],
     xlabel = "Pressure [mbar]"
 )
 Plots.plot!(twinx(), solution.t, ksi,
-    ylabel = "Liquid water mixing ratio "*LaTeXStrings.L" [\frac{\\mathrm{gm}}{\\mathrm{kg}}]",
+    ylabel = "Liquid water mixing ratio [g/kg]",
     color = :red,
     xticks = :none,
     label = "x(t)",
@@ -419,14 +428,8 @@ plt = Plots.plot(title = "Supersaturation for different updraft speed",
 )
 
 for u in [1.0 * Unitful.u"m/s", 5.0 * Unitful.u"m/s", 15.0 * Unitful.u"m/s", 10.0*Unitful.u"m/s"]
-    params = let
-        U = u
-        rho_0 = u0[Int(p)] / consts_u.R_prime / u0[Int(T)]
-        n_0 = uconvert(Unitful.m^-3, 200Unitful.u"1/cm^3") / rho_0
-
-        (U = U, rho_0 = rho_0, n_0 = n_0)
-    end
-    solution3,_ = simulate(parameters=params)
+    parameters = merge(params, (U = u,))
+    solution3, _ = simulate(; parameters)
     Plots.plot!(plt, solution3.t, (solution3[Int(S), :] .- 1)*100,
         label = "U = $(u) "*LaTeXStrings.L" [\frac{\mathrm{m}}{\mathrm{s}}]"
     )
@@ -437,13 +440,12 @@ plot(plt)
 
 ### Figure 6 - impact of initial droplet concentration
 
-In Figure 6, we need to change the parameter of initial concentration.
+Figure 6 compares the approach to limiting supersaturation at several initial droplet concentrations. The logarithm is plotted where the residual ratio is positive and finite. A dotted vertical line marks the first saved time where it is undefined for a given concentration.
 
 ```@example rogers
-plt = Plots.plot(title = "Supersaturation for various values \n of droplet concentra-
-  tion",
+plt = Plots.plot(title = "Supersaturation at different droplet concentrations",
     xlabel = "Time t [s]",
-    ylabel = LaTeXStrings.L"\mathrm{ln}0(\frac{s_\infty-s}{s_0-s})",
+    ylabel = LaTeXStrings.L"\ln\left(\frac{s_\infty(t)-s(t)}{s_\infty(t)-s(0)}\right)",
     ylims = (-4, 0.5)
 )
 
@@ -451,24 +453,25 @@ taus = Dict(50.0 => 5.45, 100.0 => 3.17, 500.0 => 0.73, 200.0 => 1.73)
 colors = Dict(50.0 => "red", 100.0 => "green", 500.0 => "blue", 200.0 => "deeppink")
 
 for n in [50.0, 100.0, 500.0, 200.0]
-    params = let
-        U = 10u"m/s"
-        rho_0 = u0[Int(p)] / consts_u.R_prime / u0[Int(T)]
-        n_0 = uconvert(Unitful.m^-3, n * Unitful.u"1/cm^3") / rho_0
-
-        (U = U, rho_0 = rho_0, n_0 = n_0)
-    end
-    solution4, params = simulate(time_range = (0, 6), parameters = params)
+    n_0 = uconvert(u"m^-3", n * u"cm^-3") / params.rho_0
+    parameters = merge(params, (; n_0))
+    solution4, concentration_params = simulate(; time_range = (0.0, 6.0), parameters)
     s_infty = eqns_n.s_inf.(Ref(eqns_n), solution4[Int(T), :], solution4[Int(p), :],
-        solution4[Int(r), :], Ref(params))
-    s=solution4[Int(S), :] .- 1
-    line = (s_infty .- s) ./ (s_infty .- s[1])
-    safe_line = max.(line, 0)
-    line = log.(safe_line)
-    Plots.plot!(plt, solution4.t, line,
+        solution4[Int(r), :], Ref(concentration_params))
+    s = solution4[Int(S), :] .- 1
+    ratio = (s_infty .- s) ./ (s_infty .- s[1])
+    log_ratio = map(ratio) do value
+        isfinite(value) && value > 0 ? log(value) : NaN
+    end
+    Plots.plot!(plt, solution4.t, log_ratio,
         label = LaTeXStrings.L"n_0 = "*"$(n) "*LaTeXStrings.L" [\mathrm{cm}^{-3}]",
         color = colors[n]
     )
+    first_undefined = findfirst(isnan, log_ratio)
+    if first_undefined !== nothing
+        Plots.vline!(plt, [solution4.t[first_undefined]];
+            color = colors[n], linestyle = :dot, label = "")
+    end
     exponential = -solution4.t ./ taus[n]
     Plots.plot!(plt, solution4.t, exponential;
         label = "",
