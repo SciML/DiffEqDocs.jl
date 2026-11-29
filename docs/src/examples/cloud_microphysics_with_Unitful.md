@@ -4,7 +4,7 @@ This example constitutes a numerical implementation of a simple cloud physics mo
 **"An Elementary Parcel Model with Explicit Condensation and Supersaturation"**
 by R.R. Rogers (1975).
 The purpose of this examples is twofold: to provide an atmospheric-physics example for the package, and to demonstrate a robust way of using `DifferentialEquations.jl` with the [`Unitful.jl`](https://juliaphysics.github.io/Unitful.jl/stable/) dimensional analysis package.
-This enables to programatically represent physical units in the code and to check dimensionality corectnes in all arithmetic opertions within physical equations, while incurring zero overhead within numerical solution.
+This enables to programmatically represent physical units in the code and to check dimensionality correctness in all arithmetic operations within physical equations, while incurring zero overhead within numerical solution.
 
 The example code below reproduces all figures from the original paper by simulating the temporal evolution of relative humidity (i.e., saturation ratio), droplet radius, temperature, and liquid water content in an ascending air parcel.
 
@@ -41,7 +41,7 @@ using Test
 
 consts_u = (
     R_prime = 287.053 * Unitful.u"J/(kg*K)",
-    diffusion_consant = uconvert(Unitful.u"Pa*m^2/(K*s)", 8.28e2 *
+    diffusion_constant = uconvert(Unitful.u"Pa*m^2/(K*s)", 8.28e2 *
                                                           Unitful.u"dyn/(K*s)"),
     g = 9.81 * Unitful.u"m/(s^2)",
     ε = 0.622 * Unitful.u"1",
@@ -106,7 +106,7 @@ eqns[:calculate_fk_fd] = (consts,
     eqns,
     T,
     p) -> begin
-    D = consts.diffusion_consant * T / p *
+    D = consts.diffusion_constant * T / p *
         (consts.temp_393K / (T + consts.temp_120K)) *
         (T / (consts.temp_273K))^(3/2)
     K = consts.convection_constant * (consts.temp_393K / (T + consts.temp_120K)) *
@@ -191,7 +191,7 @@ As a first step in our calculation we will create a [NamedTuple](https://docs.ju
 eqns = (; eqns...)
 ```
 
-### Testing dimensional corectness with Unitful.jl
+### Testing dimensional correctness with Unitful.jl
 
 We defined our constants using units from the article. To be sure our algorithm works well with units using Unitful.jl package. First, let's set first argument in our equations as constants with units.
 
