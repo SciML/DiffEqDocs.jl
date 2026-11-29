@@ -15,9 +15,9 @@ The callback types are defined as follows. There are three primitive callback ty
   - The [`DiscreteCallback`](@ref) is applied when its *condition function* is `true`, but the condition is only evaluated at the end of every
     integration step.
   - The [`VectorContinuousCallback`](@ref) works like a vector of `ContinuousCallbacks` and lets the user specify a vector of continuous callbacks,
-    each with simultaneous rootfinding equations. The effect that is applied is the effect corresponding to the first (earliest) condition that is
-    satisfied. A `VectorContinuousCallback` is more efficient than a `CallbackSet` of `ContinuousCallback`s as the number of callbacks grows. As
-    such, it's a slightly more involved definition which gives better scaling.
+    each with its own rootfinding equation. At the earliest detected event, the shared effect receives a vector of flags, with a nonzero flag for
+    each condition that triggered. A `VectorContinuousCallback` is more efficient than a `CallbackSet` of `ContinuousCallback`s as the number of
+    callbacks grows. As such, it's a slightly more involved definition which gives better scaling.
 
 ### ContinuousCallback
 
@@ -783,7 +783,8 @@ end
 function affect!(integrator, simultaneous_events)
     if simultaneous_events[1] != 0
         integrator.u[2] = -0.9integrator.u[2]
-    elseif simultaneous_events[2] != 0
+    end
+    if simultaneous_events[2] != 0
         integrator.u[4] = -0.9integrator.u[4]
     end
     return
