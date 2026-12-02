@@ -76,6 +76,7 @@ pages = Any[
             "examples/kepler_problem.md",
             "examples/outer_solar_system.md",
             "examples/min_and_max.md",
+            "examples/cloud_microphysics_with_Unitful.md",
         ],
         "Advanced" => Any[
             "examples/spiking_neural_systems.md",
