@@ -408,9 +408,9 @@ p = (1.0, 1.0, 1.0, 10.0, 0.001, 100.0) # a,α,ubar,β,D1,D2
 N = 100
 Ax = Array(
     LA.Tridiagonal(
-        [1.0 for i in 1:(N - 1)],
-        [-2.0 for i in 1:N],
-        [1.0 for i in 1:(N - 1)]
+        fill(1.0, N - 1),
+        fill(-2.0, N),
+        fill(1.0, N - 1),
     )
 )
 Ay = copy(Ax)
