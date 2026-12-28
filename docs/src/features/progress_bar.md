@@ -18,6 +18,11 @@ and find tough locations for the solvers.
 
 ## Using Progress Bars with VS Code
 
+The progress bar in this section is shown in the integrated REPL of the Julia
+extension for VS Code. This is different from a Jupyter notebook opened in
+VS Code, which runs an IJulia kernel instead; see the Jupyter notebooks
+section below for that case.
+
 If using VS Code, progress bars are enabled via the [ProgressLogging.jl](https://github.com/JuliaLogging/ProgressLogging.jl) package.
 For example:
 
@@ -76,3 +81,36 @@ tspan = (0.0, 1000000.0)
 prob = ODE.ODEProblem(lorenz!, u0, tspan)
 sol = ODE.solve(prob, ODE.Tsit5(), progress = true, maxiters = 1.0e8)
 ```
+
+## Using Progress Bars in Jupyter Notebooks
+
+A Jupyter notebook opened in VS Code does not use the Julia extension's REPL.
+It runs an IJulia kernel, and the default IJulia logger filters out the
+progress records emitted when `progress = true` is passed to `solve`. As a
+result, no progress bar appears in the cell output, and importing
+[ProgressLogging.jl](https://github.com/JuliaLogging/ProgressLogging.jl) does
+not change this, because it leaves the notebook's logger in place. The solver
+is still emitting progress records; they are just not displayed by the
+default logger.
+
+To display text progress bars in the cell output of a notebook, install
+[TerminalLoggers.jl](https://github.com/JuliaLogging/TerminalLoggers.jl) in
+the notebook's Julia environment and scope a `TerminalLogger` writing to
+`stderr` to the single solve, instead of replacing the global logger as in
+the terminal example above:
+
+```julia
+import OrdinaryDiffEq as ODE
+import Logging, TerminalLoggers
+
+prob = ODE.ODEProblem((u, p, t) -> sin(100 * t), 1.0, (0.0, 20.0))
+
+sol = Logging.with_logger(TerminalLoggers.TerminalLogger(stderr)) do
+    ODE.solve(prob, ODE.Tsit5(); progress = true, progress_steps = 100)
+end
+```
+
+`Logging.with_logger` uses the `TerminalLogger` only for the enclosed solve
+and restores the previous logger afterwards, so other output in the notebook
+is unchanged. `progress_steps` controls how often progress is reported, as
+described at the top of this page.
