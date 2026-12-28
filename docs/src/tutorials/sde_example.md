@@ -52,7 +52,7 @@ One unique feature of DifferentialEquations.jl is that higher-order methods for
 stochastic differential equations are included. To illustrate it, let us compare the
 accuracy of the `SDE.EM()` method and a higher-order method `SDE.SRIW1()` with the analytical solution.
 This is a good way to judge the accuracy of a given algorithm, and is also useful
-to test convergence of new methods being developed. To setup our problem, we define
+to test convergence of new methods being developed. To set up our problem, we define
 `u_analytic(u₀, p, t, W)` and pass it to the `SDEFunction` as:
 
 ```@example sde
@@ -110,7 +110,7 @@ plot(sol, plot_analytic = true)
 
 ### Ensemble Simulations
 
-Instead of solving single trajectories, we can turn our problem into a `EnsembleProblem`
+Instead of solving single trajectories, we can turn our problem into an `EnsembleProblem`
 to solve many trajectories all at once. This is done by the `EnsembleProblem`
 constructor:
 
@@ -167,7 +167,7 @@ du = f(u,p,t)dt + g(u,p,t)dW,
 where `u` is now a vector of variables, `f` is a vector, and `g` is a matrix, is numerically integrated in the same way as ODEs. A common scenario, which is the default for DifferentialEquations.jl, is that every variable in the system gets a different random kick. This is the case when `g` is a diagonal matrix. Correspondingly, we say that we have a diagonal noise.
 
 We handle this in a simple manner by defining the deterministic part `f!(du,u,p,t)` and the stochastic part
-`g!(du2,u,p,t)` as in-place functions, but note that our convention is that the function `g!` only defines and modifies the diagonal entries of `g` matrix.
+`g!(du2,u,p,t)` as in-place functions, but note that our convention is that the function `g!` only defines and modifies the diagonal entries of the `g` matrix.
 
 As an example, we consider a stochastic variant of the Lorenz equations, where we add to each of `u₁, u₂, u₃` their own simple noise `3*N(0,dt)`. Here, `N` is the normal distribution and `dt` is the time step. This is done as follows:
 
@@ -244,7 +244,7 @@ plot(sol)
 In the previous examples we had diagonal noise, that is a vector of random numbers
 `dW` whose size matches the output of `g` where the noise is applied element-wise,
 and scalar noise where a single random variable is applied to all dependent variables.
-However, a more general type of noise allows for the terms to linearly mixed via `g`
+However, a more general type of noise allows for the terms to be linearly mixed via `g`
 being a general nondiagonal matrix.
 
 Note that nonlinear mixings are not SDEs but fall under the more general class of
@@ -285,7 +285,7 @@ the same random number in the first and second SDEs.
 
 !!! note
     
-    This problem can only be solved my SDE methods which are compatible with non-diagonal
+    This problem can only be solved by SDE methods which are compatible with non-diagonal
     noise. This is discussed [in the SDE solvers page](@ref sde_solve).
 
 The matrix itself is determined by the keyword argument `noise_rate_prototype` in the `SDEProblem`
